@@ -38,6 +38,10 @@ ensureDir(CONFIG.home);
 ensureDir(CONFIG.geminiHome);
 ensureDir(CONFIG.tmp);
 ensureDir(CONFIG.cache);
+// clipboardy refuses to load on Android without a Termux marker.
+// The WebView owns clipboard access; let the module load harmlessly.
+if (!process.env.TERMUX_VERSION) process.env.TERMUX_VERSION = '0';
+require('./intl-shim.js');
 
 // Node 20+ globals used by the bundled CLI. nodejs-mobile ships Node 18.
 if (typeof globalThis.File === 'undefined') globalThis.File = File;
