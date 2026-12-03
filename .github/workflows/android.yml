@@ -1,0 +1,132 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'packages/**'
+      - 'esbuild.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'packages/**'
+      - 'esbuild.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Prepare Node runtime
+        run: bash android/scripts/prepare.sh
+        env:
+          ANDROID_ABI_LIST: arm64-v8a armeabi-v7a x86_64
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gemini-cli-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  release-apk:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Prepare Node runtime
+        run: bash android/scripts/prepare.sh
+        env:
+          ANDROID_ABI_LIST: arm64-v8a armeabi-v7a x86_64
+
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.GEMINI_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing GEMINI_ANDROID_KEYSTORE_BASE64 secret" >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "GEMINI_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        working-directory: android
+        env:
+          GEMINI_ANDROID_STORE_PASSWORD: ${{ secrets.GEMINI_ANDROID_STORE_PASSWORD }}
+          GEMINI_ANDROID_KEY_ALIAS: ${{ secrets.GEMINI_ANDROID_KEY_ALIAS }}
+          GEMINI_ANDROID_KEY_PASSWORD: ${{ secrets.GEMINI_ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --console=plain
+
+      - name: Name release asset
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/gemini-cli-android-${GITHUB_REF_NAME}.apk"
+          sha256sum "dist/gemini-cli-android-${GITHUB_REF_NAME}.apk" > "dist/gemini-cli-android-${GITHUB_REF_NAME}.apk.sha256"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/gemini-cli-android-*.apk
+            dist/gemini-cli-android-*.apk.sha256
+          generate_release_notes: true

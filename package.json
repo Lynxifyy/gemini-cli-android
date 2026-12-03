@@ -141,7 +141,6 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "0.16.1",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "read-package-up": "11.0.0",
     "@octokit/rest": "22.0.0",
     "@types/express": "5.0.3",
     "@types/marked": "5.0.2",
@@ -183,7 +182,9 @@
     "prettier": "3.5.3",
     "react-devtools-core": "6.1.2",
     "react-dom": "19.2.4",
+    "read-package-up": "11.0.0",
     "semver": "7.7.2",
+    "string-width-v7": "npm:string-width@^7.2.0",
     "strip-ansi": "7.1.2",
     "ts-prune": "0.10.3",
     "tsx": "4.20.3",

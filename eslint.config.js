@@ -66,6 +66,8 @@ export default tseslint.config(
       'packages/test-utils/**',
       '.gemini/**',
       '**/*.d.ts',
+      'android/app/src/main/assets/nodejs-project/**',
+      'android/app/libnode/**',
     ],
   },
   eslint.configs.recommended,

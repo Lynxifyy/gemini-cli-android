@@ -1,0 +1,497 @@
+'use strict';
+
+/**
+ * Gemini CLI for Android - Node bootstrap.
+ *
+ * Runs the bundled Gemini CLI inside nodejs-mobile, exposing its terminal UI
+ * over a loopback HTTP/SSE endpoint that the WebView renders with xterm.js.
+ *
+ * The CLI expects a TTY (Ink reads stdin and writes ANSI to stdout), so this
+ * file installs in-memory TTY streams before importing the bundle.
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const { Readable, Writable } = require('node:stream');
+const { pathToFileURL } = require('node:url');
+const { File } = require('node:buffer');
+
+const ROOT = __dirname;
+const CONFIG = readConfig();
+const STARTED_AT = Date.now();
+
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
+  } catch (error) {
+    return { port: 0, token: '', workspace: ROOT };
+  }
+}
+
+function ensureDir(dir) {
+  if (dir) fs.mkdirSync(dir, { recursive: true });
+}
+
+ensureDir(CONFIG.workspace);
+ensureDir(CONFIG.home);
+ensureDir(CONFIG.geminiHome);
+ensureDir(CONFIG.tmp);
+ensureDir(CONFIG.cache);
+
+// Node 20+ globals used by the bundled CLI. nodejs-mobile ships Node 18.
+if (typeof globalThis.File === 'undefined') globalThis.File = File;
+if (!Array.prototype.toSorted) {
+  Object.defineProperty(Array.prototype, 'toSorted', {
+    value: function toSorted(compareFn) {
+      return [...this].sort(compareFn);
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Array.prototype.toReversed) {
+  Object.defineProperty(Array.prototype, 'toReversed', {
+    value: function toReversed() {
+      return [...this].reverse();
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Array.prototype.toSpliced) {
+  Object.defineProperty(Array.prototype, 'toSpliced', {
+    value: function toSpliced(...args) {
+      const copy = [...this];
+      copy.splice(...args);
+      return copy;
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Array.prototype.with) {
+  Object.defineProperty(Array.prototype, 'with', {
+    value: function with_(index, value) {
+      const copy = [...this];
+      copy[index] = value;
+      return copy;
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Object.groupBy) {
+  Object.groupBy = function groupBy(items, callback) {
+    const out = Object.create(null);
+    let i = 0;
+    for (const item of items) {
+      const key = callback(item, i++);
+      (out[key] ??= []).push(item);
+    }
+    return out;
+  };
+}
+if (!Promise.withResolvers) {
+  Promise.withResolvers = function withResolvers() {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+class TerminalOutput extends Writable {
+  constructor(name) {
+    super({ decodeStrings: false });
+    this.name = name;
+    this.isTTY = true;
+    this.fd = 1;
+    this.columns = CONFIG.columns || 80;
+    this.rows = CONFIG.rows || 24;
+  }
+
+  _write(chunk, _encoding, callback) {
+    try {
+      broadcast(typeof chunk === 'string' ? chunk : decoder.decode(chunk));
+    } catch {
+      /* never let output break the CLI */
+    }
+    callback();
+  }
+
+  getColorDepth() {
+    return 24;
+  }
+  hasColors() {
+    return true;
+  }
+  getWindowSize() {
+    return [this.columns, this.rows];
+  }
+  resize(columns, rows) {
+    this.columns = columns;
+    this.rows = rows;
+    this.emit('resize');
+  }
+}
+
+class TerminalInput extends Readable {
+  constructor() {
+    super();
+    this.isTTY = true;
+    this.isRaw = false;
+    this.fd = 0;
+  }
+
+  _read() {}
+
+  setRawMode(mode) {
+    this.isRaw = !!mode;
+    this.emit('rawModeChange', this.isRaw);
+    return this;
+  }
+
+  setEncoding(encoding) {
+    super.setEncoding(encoding);
+    return this;
+  }
+
+  ref() {
+    return this;
+  }
+  unref() {
+    return this;
+  }
+
+  write(data) {
+    if (!data) return;
+    this.push(typeof data === 'string' ? encoder.encode(data) : data);
+  }
+}
+
+const stdout = new TerminalOutput('stdout');
+const stderr = new TerminalOutput('stderr');
+const stdin = new TerminalInput();
+
+Object.defineProperty(process, 'stdout', {
+  value: stdout,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(process, 'stderr', {
+  value: stderr,
+  configurable: true,
+  writable: true,
+});
+Object.defineProperty(process, 'stdin', {
+  value: stdin,
+  configurable: true,
+  writable: true,
+});
+
+// The CLI re-execs itself to tune V8 memory; nodejs-mobile is already embedded.
+process.env.GEMINI_CLI_NO_RELAUNCH = '1';
+process.env.GEMINI_CLI_TRUST_WORKSPACE = 'true';
+process.env.GEMINI_CLI_HOME = CONFIG.geminiHome;
+process.env.HOME = CONFIG.home;
+process.env.TMPDIR = CONFIG.tmp;
+process.env.TMP = CONFIG.tmp;
+process.env.TEMP = CONFIG.tmp;
+process.env.TERM = 'xterm-256color';
+process.env.COLORTERM = 'truecolor';
+process.env.FORCE_COLOR = '3';
+process.env.SHELL = process.env.SHELL || '/system/bin/sh';
+delete process.env.NO_COLOR;
+delete process.env.CI;
+delete process.env.EDITOR;
+delete process.env.VISUAL;
+if (CONFIG.apiKey) {
+  process.env.GEMINI_API_KEY = CONFIG.apiKey;
+  process.env.GEMINI_CLI_AUTH_OVERRIDE = 'gemini-api-key';
+}
+
+if (CONFIG.workspace && fs.existsSync(CONFIG.workspace)) {
+  try {
+    process.chdir(CONFIG.workspace);
+  } catch {
+    /* keep default cwd */
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Output fan-out
+// ---------------------------------------------------------------------------
+
+const clients = new Set();
+const replay = [];
+const REPLAY_LIMIT = 1024 * 1024;
+let replayBytes = 0;
+let exited = false;
+
+function broadcast(chunk) {
+  if (!chunk) return;
+  replay.push(chunk);
+  replayBytes += chunk.length;
+  while (replayBytes > REPLAY_LIMIT && replay.length > 1) {
+    replayBytes -= replay.shift().length;
+  }
+  const frame = `data: ${JSON.stringify(chunk)}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(frame);
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
+function sendStatus(event, payload) {
+  const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const res of clients) {
+    try {
+      res.write(frame);
+    } catch {
+      clients.delete(res);
+    }
+  }
+}
+
+function reportError(prefix, error) {
+  const text = `\r\n\u001b[31m[${prefix}] ${error && error.stack ? error.stack : error}\u001b[0m\r\n`;
+  broadcast(text);
+}
+
+process.on('uncaughtException', (error) => reportError('fatal', error));
+process.on('unhandledRejection', (error) => reportError('rejection', error));
+
+// ---------------------------------------------------------------------------
+// HTTP / SSE transport
+// ---------------------------------------------------------------------------
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.woff2': 'font/woff2',
+};
+
+function authorized(req, url) {
+  const token = url.searchParams.get('token') || req.headers['x-gemini-token'];
+  return CONFIG.token && token === CONFIG.token;
+}
+
+function readBody(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(payload),
+  });
+  res.end(payload);
+}
+
+function serveStatic(res, pathname) {
+  const relative =
+    pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  const target = path.resolve(path.join(ROOT, 'web'), relative);
+  const webRoot = path.resolve(path.join(ROOT, 'web')) + path.sep;
+  if (!target.startsWith(webRoot)) {
+    res.writeHead(403);
+    res.end('forbidden');
+    return;
+  }
+  fs.readFile(target, (error, data) => {
+    if (error) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, {
+      'content-type':
+        MIME[path.extname(target).toLowerCase()] || 'application/octet-stream',
+      'cache-control': 'no-cache',
+    });
+    res.end(data);
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  let url;
+  try {
+    url = new URL(req.url, 'http://127.0.0.1');
+  } catch {
+    res.writeHead(400);
+    res.end();
+    return;
+  }
+
+  if (url.pathname === '/health') {
+    sendJson(res, 200, {
+      ok: true,
+      pid: process.pid,
+      uptime: Date.now() - STARTED_AT,
+    });
+    return;
+  }
+
+  // UI assets are public on loopback; terminal data and controls need the token.
+  const isApi =
+    url.pathname === '/events' ||
+    url.pathname === '/input' ||
+    url.pathname === '/resize' ||
+    url.pathname === '/config' ||
+    url.pathname === '/restart' ||
+    url.pathname === '/exit';
+
+  if (isApi && !authorized(req, url)) {
+    res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('forbidden');
+    return;
+  }
+
+  if (url.pathname === '/events') {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    });
+    if (replay.length) {
+      res.write(`event: replay\ndata: ${JSON.stringify(replay.join(''))}\n\n`);
+    }
+    res.write(': connected\n\n');
+    clients.add(res);
+    const ping = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        /* ignore */
+      }
+    }, 15000);
+    req.on('close', () => {
+      clearInterval(ping);
+      clients.delete(res);
+    });
+    return;
+  }
+
+  if (url.pathname === '/input' && req.method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req));
+      if (typeof body.data === 'string') stdin.write(body.data);
+      sendJson(res, 200, { ok: true });
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: String(error) });
+    }
+    return;
+  }
+
+  if (url.pathname === '/resize' && req.method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req));
+      const columns = Math.max(20, Math.min(500, Number(body.cols) || 80));
+      const rows = Math.max(5, Math.min(200, Number(body.rows) || 24));
+      stdout.resize(columns, rows);
+      stderr.resize(columns, rows);
+      sendJson(res, 200, { ok: true, columns, rows });
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: String(error) });
+    }
+    return;
+  }
+
+  if (url.pathname === '/config') {
+    sendJson(res, 200, {
+      version: CONFIG.version || '0.0.0',
+      workspace: CONFIG.workspace,
+      model: CONFIG.model || '',
+      approvalMode: CONFIG.approvalMode || 'default',
+      hasApiKey: Boolean(CONFIG.apiKey),
+      node: process.version,
+      platform: process.platform,
+    });
+    return;
+  }
+
+  if (url.pathname === '/restart' && req.method === 'POST') {
+    sendJson(res, 200, { ok: true });
+    setTimeout(() => process.exit(0), 50);
+    return;
+  }
+
+  if (url.pathname === '/exit' && req.method === 'POST') {
+    sendJson(res, 200, { ok: true });
+    setTimeout(() => process.exit(0), 50);
+    return;
+  }
+
+  if (req.method === 'GET') {
+    serveStatic(res, url.pathname);
+    return;
+  }
+
+  res.writeHead(404);
+  res.end('not found');
+});
+
+server.on('error', (error) => reportError('server', error));
+server.listen(CONFIG.port, '127.0.0.1', () => {
+  const address = server.address();
+  console.log(`[gemini-android] listening on ${address.port}`);
+  sendStatus('ready', { port: address.port, pid: process.pid });
+});
+
+// ---------------------------------------------------------------------------
+// Start the CLI
+// ---------------------------------------------------------------------------
+
+const bundlePath = path.join(ROOT, 'bundle', 'gemini.js');
+const args = [];
+if (CONFIG.approvalMode && CONFIG.approvalMode !== 'default') {
+  args.push(`--approval-mode=${CONFIG.approvalMode}`);
+}
+if (CONFIG.model) args.push('--model', CONFIG.model);
+args.push(...(Array.isArray(CONFIG.extraArgs) ? CONFIG.extraArgs : []));
+process.argv = [process.execPath || 'node', bundlePath, ...args];
+
+setTimeout(() => {
+  import(pathToFileURL(bundlePath).href).catch((error) => {
+    exited = true;
+    reportError('cli', error);
+    sendStatus('exit', { code: 1, error: String(error) });
+  });
+}, 0);
+
+process.on('exit', (code) => {
+  exited = true;
+  sendStatus('exit', { code: code ?? 0 });
+});
+
+module.exports = { server };

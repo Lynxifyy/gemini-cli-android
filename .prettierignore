@@ -25,3 +25,8 @@ Thumbs.db
 packages/sdk/test-data/*.json
 *.mdx
 packages/vscode-ide-companion/NOTICES.txt
+
+# Android app assets
+android/app/src/main/assets/nodejs-project/web/vendor/
+android/app/src/main/assets/nodejs-project/bundle/
+android/app/libnode/

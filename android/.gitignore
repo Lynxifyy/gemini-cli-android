@@ -1,0 +1,12 @@
+.gradle/
+build/
+app/build/
+local.properties
+.cache/
+app/libnode/
+app/src/main/assets/nodejs-project/bundle/
+keystore.properties
+*.jks
+*.keystore
+.cxx/
+app/.cxx/

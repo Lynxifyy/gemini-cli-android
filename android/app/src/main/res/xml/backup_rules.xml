@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="nodejs-project" />
+    <exclude domain="file" path="workspace" />
+    <exclude domain="sharedpref" path="gemini_settings.xml" />
+</full-backup-content>

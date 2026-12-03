@@ -86,6 +86,15 @@ const commonAliases = {
   ),
 };
 
+// nodejs-mobile ships Node 18, which cannot parse the `v`-flag regular
+// expressions used by string-width@8. Android bundles use string-width@7.
+if (process.env['GEMINI_ANDROID_COMPAT'] === 'true') {
+  commonAliases['string-width'] = path.resolve(
+    __dirname,
+    'node_modules/string-width-v7/index.js',
+  );
+}
+
 const cliConfig = {
   ...baseConfig,
   banner: {

@@ -994,6 +994,15 @@ export function getShellConfiguration(): ShellConfiguration {
     };
   }
 
+  // Android ships mksh at /system/bin/sh, not bash.
+  if (process.platform === 'android' || process.env['ANDROID_ROOT']) {
+    return {
+      executable: '/system/bin/sh',
+      argsPrefix: ['-c'],
+      shell: 'bash',
+    };
+  }
+
   // Unix-like systems (Linux, macOS)
   return { executable: 'bash', argsPrefix: ['-c'], shell: 'bash' };
 }

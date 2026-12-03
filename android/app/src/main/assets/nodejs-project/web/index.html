@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0e1116" />
+    <link rel="icon" href="data:," />
+    <title>Gemini CLI</title>
+    <link rel="stylesheet" href="vendor/xterm.css" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header id="topbar">
+        <button id="btn-menu" class="icon-btn" aria-label="Open menu">
+          ☰
+        </button>
+        <div id="brand">
+          <span class="brand-mark">✦</span>
+          <span id="brand-title">Gemini CLI</span>
+          <span id="status-dot" title="Connecting"></span>
+        </div>
+        <button id="btn-keyboard" class="icon-btn" aria-label="Show keyboard">
+          ⌨
+        </button>
+      </header>
+
+      <main id="screen">
+        <div id="terminal" aria-label="Gemini CLI terminal"></div>
+
+        <div id="boot" class="boot">
+          <div class="boot-mark">✦</div>
+          <div id="boot-text">Starting Gemini CLI…</div>
+          <div class="spinner"></div>
+        </div>
+
+        <div id="exited" class="exited hidden">
+          <div class="exited-title">Session ended</div>
+          <div id="exited-text">The CLI process stopped.</div>
+          <div class="exited-actions">
+            <button id="btn-restart" class="primary">Restart</button>
+            <button id="btn-stay" class="ghost">Stay</button>
+          </div>
+        </div>
+      </main>
+
+      <div id="keybar" role="toolbar" aria-label="Terminal keys">
+        <button data-key="esc">Esc</button>
+        <button data-key="tab">Tab</button>
+        <button data-key="stab">⇧Tab</button>
+        <button data-key="ctrl-c">Ctrl C</button>
+        <button data-key="up">↑</button>
+        <button data-key="down">↓</button>
+        <button data-key="left">←</button>
+        <button data-key="right">→</button>
+        <button data-key="enter">↵</button>
+        <button data-key="slash">/</button>
+      </div>
+    </div>
+
+    <div id="scrim" class="scrim hidden"></div>
+
+    <nav id="menu" class="menu hidden" aria-label="Gemini CLI menu">
+      <div class="menu-head">
+        <span>Gemini CLI</span><span id="menu-version" class="muted"></span>
+      </div>
+      <button class="menu-item" data-action="new">
+        <span class="ico">＋</span><span>New chat</span>
+      </button>
+      <button class="menu-item" data-action="commands">
+        <span class="ico">⌘</span><span>Commands</span
+        ><span class="chev">›</span>
+      </button>
+      <button class="menu-item" data-action="import">
+        <span class="ico">⇪</span><span>Import file</span>
+      </button>
+      <button class="menu-item" data-action="copy">
+        <span class="ico">⧉</span><span>Copy screen</span>
+      </button>
+      <button class="menu-item" data-action="paste">
+        <span class="ico">⎘</span><span>Paste</span>
+      </button>
+      <button class="menu-item" data-action="clear">
+        <span class="ico">⌫</span><span>Clear screen</span>
+      </button>
+      <button class="menu-item" data-action="font-dec">
+        <span class="ico">A−</span><span>Smaller text</span>
+      </button>
+      <button class="menu-item" data-action="font-inc">
+        <span class="ico">A＋</span><span>Larger text</span>
+      </button>
+      <button class="menu-item" data-action="settings">
+        <span class="ico">⚙</span><span>Settings</span>
+      </button>
+      <button class="menu-item" data-action="restart">
+        <span class="ico">↻</span><span>Restart app</span>
+      </button>
+      <button class="menu-item danger" data-action="exit">
+        <span class="ico">⏻</span><span>Exit</span>
+      </button>
+    </nav>
+
+    <nav id="commands" class="menu hidden" aria-label="Slash commands">
+      <div class="menu-head">
+        <span>Commands</span
+        ><button id="commands-back" class="icon-btn" aria-label="Back">
+          ‹
+        </button>
+      </div>
+      <button class="menu-item" data-command="/help">
+        <span class="ico">?</span><span>Help</span>
+      </button>
+      <button class="menu-item" data-command="/tools">
+        <span class="ico">⚒</span><span>Tools</span>
+      </button>
+      <button class="menu-item" data-command="/mcp">
+        <span class="ico">⇄</span><span>MCP servers</span>
+      </button>
+      <button class="menu-item" data-command="/model">
+        <span class="ico">◈</span><span>Model</span>
+      </button>
+      <button class="menu-item" data-command="/theme">
+        <span class="ico">◐</span><span>Theme</span>
+      </button>
+      <button class="menu-item" data-command="/memory">
+        <span class="ico">◫</span><span>Memory</span>
+      </button>
+      <button class="menu-item" data-command="/stats">
+        <span class="ico">▤</span><span>Stats</span>
+      </button>
+      <button class="menu-item" data-command="/permissions">
+        <span class="ico">⛨</span><span>Permissions</span>
+      </button>
+      <button class="menu-item" data-command="/extensions">
+        <span class="ico">⧉</span><span>Extensions</span>
+      </button>
+      <button class="menu-item" data-command="/skills">
+        <span class="ico">✦</span><span>Skills</span>
+      </button>
+      <button class="menu-item" data-command="/hooks">
+        <span class="ico">⌁</span><span>Hooks</span>
+      </button>
+      <button class="menu-item" data-command="/compress">
+        <span class="ico">⇲</span><span>Compress history</span>
+      </button>
+      <button class="menu-item" data-command="/auth">
+        <span class="ico">⚿</span><span>Authentication</span>
+      </button>
+      <button class="menu-item" data-command="/about">
+        <span class="ico">i</span><span>About</span>
+      </button>
+      <button class="menu-item danger" data-command="/quit">
+        <span class="ico">⏻</span><span>Quit CLI</span>
+      </button>
+    </nav>
+
+    <section id="settings" class="sheet hidden" aria-label="Settings">
+      <h2>Settings</h2>
+
+      <div class="field">
+        <label for="api-key">Gemini API key</label>
+        <div class="row">
+          <input
+            id="api-key"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="AIza…"
+          />
+          <button id="toggle-key" class="pill-btn" type="button">Show</button>
+        </div>
+        <div class="hint">
+          Stored on this device only. Create a key at
+          aistudio.google.com/apikey. Changes restart the CLI.
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="model">Model (optional)</label>
+        <input
+          id="model"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="gemini-3.5-flash-lite"
+        />
+        <div class="hint">
+          Default: gemini-3.5-flash-lite. Change it if your key uses another
+          model.
+        </div>
+        <div class="hint">
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener"
+            >Get an API key from Google AI Studio</a
+          >
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="approval-mode">Tool approval mode</label>
+        <select id="approval-mode">
+          <option value="default">Ask for approval (default)</option>
+          <option value="auto_edit">Auto-approve edits</option>
+          <option value="plan">Plan only (read-only)</option>
+          <option value="yolo">YOLO (approve everything)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="font-size">Terminal text size</label>
+        <div class="range-row">
+          <input
+            id="font-size"
+            type="range"
+            min="9"
+            max="22"
+            step="1"
+            value="13"
+          />
+          <output id="font-size-value">13</output>
+        </div>
+      </div>
+
+      <div class="sheet-actions">
+        <button id="settings-cancel" class="ghost grow" type="button">
+          Cancel
+        </button>
+        <button id="settings-save" class="primary grow" type="button">
+          Save
+        </button>
+      </div>
+
+      <div class="settings-meta">
+        <div>App <span id="meta-app">–</span></div>
+        <div>CLI <span id="meta-cli">–</span></div>
+        <div>Node <span id="meta-node">–</span></div>
+        <div>Workspace <span id="meta-workspace">–</span></div>
+      </div>
+    </section>
+
+    <div id="toast" class="toast" role="status"></div>
+
+    <script src="vendor/xterm.js"></script>
+    <script src="vendor/addon-fit.js"></script>
+    <script src="vendor/addon-web-links.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

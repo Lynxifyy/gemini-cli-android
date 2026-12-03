@@ -27,6 +27,15 @@ Gemini CLI (`gemini`) is an open-source terminal agent maintained for enterprise
 Gemini Code Assist workflows on Google Cloud. Learn more in the
 [Gemini CLI documentation](https://geminicli.com/docs/).
 
+## 📱 Android app
+
+This fork includes a native Android app that runs Gemini CLI on-device. It
+bundles Node.js 18 via
+[nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) and renders the
+terminal with [xterm.js](https://xtermjs.org/) in a WebView. See
+[android/README.md](android/README.md) for build instructions, features, and
+limitations.
+
 ## 📦 Installation
 
 See
