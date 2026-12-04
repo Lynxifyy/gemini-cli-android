@@ -1,6 +1,5 @@
 package dev.geminicli.android;
 
-import android.app.Activity;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
@@ -21,18 +20,12 @@ import android.os.Looper;
 import android.os.Process;
 import android.provider.OpenableColumns;
 import android.util.Log;
-import android.view.View;
 import android.view.WindowManager;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
 import android.widget.Toast;
 
-import org.json.JSONException;
+import androidx.activity.ComponentActivity;
+import androidx.compose.ui.platform.ComposeView;
+
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
@@ -49,7 +42,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 
-public class MainActivity extends Activity {
+public class MainActivity extends ComponentActivity implements UiActions {
     private static final String TAG = "GeminiAndroid";
     private static final String PREFS = "gemini_settings";
     private static final String PROJECT_ASSET = "nodejs-project";
@@ -60,112 +53,33 @@ public class MainActivity extends Activity {
     private static int runtimePort = 0;
     private static String runtimeToken = null;
 
-    private WebView webView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().setStatusBarColor(Color.parseColor("#0E1116"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0E1116"));
+        getWindow().setStatusBarColor(Color.parseColor("#131314"));
+        getWindow().setNavigationBarColor(Color.parseColor("#131314"));
 
-        webView = findViewById(R.id.webview);
-        if (BuildConfig.DEBUG) {
-            WebView.setWebContentsDebuggingEnabled(true);
-        }
-        configureWebView();
+        ComposeView composeView = new ComposeView(this);
+        setContentView(composeView);
+        UiHost.install(composeView, this);
 
-        NodeRunner.setExitListener(code -> mainHandler.post(() -> {
-            Log.i(TAG, "Node exited with code " + code);
-            if (webView != null) {
-                webView.evaluateJavascript(
-                        "window.__onNodeExit && window.__onNodeExit(" + code + ")", null);
-            }
-        }));
+        NodeRunner.setExitListener(code -> mainHandler.post(() ->
+                RuntimeState.INSTANCE.setError(
+                        "The Gemini CLI runtime stopped (code " + code + ").")));
 
         synchronized (RUNTIME_LOCK) {
             if (nodeStarted && runtimeToken != null && runtimePort > 0) {
-                loadUi(runtimePort, runtimeToken);
+                RuntimeState.INSTANCE.setRuntime(runtimePort, runtimeToken);
                 return;
             }
             nodeStarted = true;
         }
 
-        Thread starter = new Thread(this::bootRuntime, "gemini-bootstrap");
-        starter.start();
-    }
-
-    private void configureWebView() {
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setSupportZoom(false);
-        settings.setBuiltInZoomControls(false);
-        settings.setDisplayZoomControls(false);
-        settings.setUseWideViewPort(false);
-        settings.setLoadWithOverviewMode(false);
-        settings.setMediaPlaybackRequiresUserGesture(true);
-        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            settings.setSafeBrowsingEnabled(true);
-        }
-
-        webView.setBackgroundColor(Color.parseColor("#0E1116"));
-        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        if (BuildConfig.DEBUG) {
-            WebView.setWebContentsDebuggingEnabled(true);
-        }
-
-        webView.addJavascriptInterface(new Bridge(), "AndroidBridge");
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
-                Log.d(TAG, "console: " + message.message() + " (" + message.sourceId() + ":"
-                        + message.lineNumber() + ")");
-                return true;
-            }
-        });
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return handleUrl(request.getUrl().toString());
-            }
-
-            @Override
-            @SuppressWarnings("deprecation")
-            public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return handleUrl(url);
-            }
-
-            @Override
-            public void onReceivedError(WebView view, WebResourceRequest request,
-                                        WebResourceError error) {
-                Log.w(TAG, "webview error: " + error.getDescription());
-            }
-        });
-    }
-
-    private boolean handleUrl(String url) {
-        if (url == null) {
-            return true;
-        }
-        if (url.startsWith("http://127.0.0.1:") || url.startsWith("http://localhost:")) {
-            return false;
-        }
-        String lower = url.toLowerCase();
-        if (!lower.startsWith("http://") && !lower.startsWith("https://")
-                && !lower.startsWith("mailto:")) {
-            return true;
-        }
-        openExternal(url);
-        return true;
+        new Thread(this::bootRuntime, "gemini-bootstrap").start();
     }
 
     private void bootRuntime() {
@@ -185,7 +99,7 @@ public class MainActivity extends Activity {
 
             SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String apiKey = prefs.getString("apiKey", "");
-            String model = prefs.getString("model", "gemini-3.5-flash-lite");
+            String model = prefs.getString("model", SettingsStore.DEFAULT_MODEL);
             String approvalMode = prefs.getString("approvalMode", "default");
 
             int port = findFreePort();
@@ -204,31 +118,16 @@ public class MainActivity extends Activity {
             runtime.start();
 
             if (waitForServer(port, 45000)) {
-                runOnUiThread(() -> loadUi(port, token));
+                runOnUiThread(() -> RuntimeState.INSTANCE.setRuntime(port, token));
             } else {
-                runOnUiThread(() -> showFatal("The Gemini CLI runtime did not start in time."));
+                runOnUiThread(() -> RuntimeState.INSTANCE.setError(
+                        "The Gemini CLI runtime did not start in time."));
             }
         } catch (Throwable error) {
             Log.e(TAG, "Failed to start runtime", error);
-            runOnUiThread(() -> showFatal(error.getMessage()));
+            String message = error.getMessage() == null ? "Unknown error" : error.getMessage();
+            runOnUiThread(() -> RuntimeState.INSTANCE.setError(message));
         }
-    }
-
-    private void loadUi(int port, String token) {
-        String url = "http://127.0.0.1:" + port + "/?token=" + Uri.encode(token);
-        webView.loadUrl(url);
-    }
-
-    private void showFatal(String message) {
-        String body = message == null ? "Unknown error" : message;
-        String html = "<!doctype html><meta name=viewport content='width=device-width'>"
-                + "<body style='margin:0;background:#0e1116;color:#e6edf3;font-family:sans-serif;"
-                + "display:flex;align-items:center;justify-content:center;height:100vh;text-align:center;padding:24px'>"
-                + "<div><div style='font-size:34px;margin-bottom:12px'>\u2726</div>"
-                + "<div style='font-size:16px;font-weight:600;margin-bottom:8px'>Gemini CLI could not start</div>"
-                + "<div style='color:#8b98a9;font-size:13px;line-height:1.5;word-break:break-word'>"
-                + body.replace("<", "&lt;") + "</div></div></body>";
-        webView.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
     }
 
     private void syncProject(File project) throws IOException {
@@ -259,7 +158,7 @@ public class MainActivity extends Activity {
 
     private void writeConfig(File project, int port, String token, File workspace, File home,
                              File geminiHome, File tmp, String apiKey, String model,
-                             String approvalMode) throws IOException, JSONException {
+                             String approvalMode) throws IOException, org.json.JSONException {
         JSONObject config = new JSONObject();
         config.put("port", port);
         config.put("token", token);
@@ -373,28 +272,7 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    public void onBackPressed() {
-        if (webView == null) {
-            super.onBackPressed();
-            return;
-        }
-        webView.evaluateJavascript(
-                "window.__handleBack ? window.__handleBack() : false",
-                value -> {
-                    if (!"true".equals(value)) {
-                        moveTaskToBack(true);
-                    }
-                });
-    }
-
-    @Override
     protected void onDestroy() {
-        if (webView != null) {
-            webView.removeJavascriptInterface("AndroidBridge");
-            webView.setWebChromeClient(null);
-            webView.destroy();
-            webView = null;
-        }
         super.onDestroy();
         if (isFinishing()) {
             Process.killProcess(Process.myPid());
@@ -410,7 +288,8 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void importFile() {
+    @Override
+    public void importFile() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
@@ -435,7 +314,8 @@ public class MainActivity extends Activity {
     private void importUri(Uri uri) {
         final ContentResolver resolver = getContentResolver();
         String name = null;
-        try (Cursor cursor = resolver.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+        try (Cursor cursor = resolver.query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
                 if (index >= 0) {
@@ -474,7 +354,8 @@ public class MainActivity extends Activity {
                     throw new IOException("Could not open input stream");
                 }
                 try (InputStream input = new BufferedInputStream(raw);
-                     OutputStream output = new BufferedOutputStream(new FileOutputStream(destination))) {
+                     OutputStream output = new BufferedOutputStream(
+                             new FileOutputStream(destination))) {
                     byte[] buffer = new byte[64 * 1024];
                     int read;
                     while ((read = input.read(buffer)) != -1) {
@@ -483,14 +364,8 @@ public class MainActivity extends Activity {
                     output.flush();
                 }
                 final String imported = destination.getName();
-                mainHandler.post(() -> {
-                    Toast.makeText(MainActivity.this, "Imported " + imported, Toast.LENGTH_SHORT).show();
-                    if (webView != null) {
-                        webView.evaluateJavascript(
-                                "window.__onFileImported && window.__onFileImported("
-                                        + JSONObject.quote(imported) + ")", null);
-                    }
-                });
+                mainHandler.post(() -> Toast.makeText(MainActivity.this,
+                        "Imported " + imported, Toast.LENGTH_SHORT).show());
             } catch (Exception error) {
                 Log.w(TAG, "Import failed", error);
                 mainHandler.post(() -> Toast.makeText(MainActivity.this,
@@ -499,7 +374,8 @@ public class MainActivity extends Activity {
         }, "gemini-import").start();
     }
 
-    private void restartApp() {
+    @Override
+    public void restartApp() {
         Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
         if (intent != null) {
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -517,101 +393,45 @@ public class MainActivity extends Activity {
         Process.killProcess(Process.myPid());
     }
 
-    private void exitApp() {
+    @Override
+    public void exitApp() {
         finishAffinity();
         Process.killProcess(Process.myPid());
     }
 
-    private final class Bridge {
-        @JavascriptInterface
-        public void copy(String text) {
-            ClipboardManager clipboard =
-                    (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null && text != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("Gemini CLI", text));
-            }
+    @Override
+    public void openUrl(String url) {
+        if (url == null) {
+            return;
         }
+        String lower = url.toLowerCase();
+        if (lower.startsWith("http://") || lower.startsWith("https://")
+                || lower.startsWith("mailto:")) {
+            openExternal(url);
+        }
+    }
 
-        @JavascriptInterface
-        public String getClipboard() {
-            ClipboardManager clipboard =
-                    (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard == null || !clipboard.hasPrimaryClip()) {
-                return "";
-            }
-            ClipData clip = clipboard.getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) {
-                return "";
-            }
-            CharSequence value = clip.getItemAt(0).coerceToText(MainActivity.this);
-            return value == null ? "" : value.toString();
+    @Override
+    public void copyText(String text) {
+        ClipboardManager clipboard =
+                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null && text != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Gemini CLI", text));
         }
+    }
 
-        @JavascriptInterface
-        public void openUrl(String url) {
-            if (url == null) {
-                return;
-            }
-            String lower = url.toLowerCase();
-            if (lower.startsWith("http://") || lower.startsWith("https://")
-                    || lower.startsWith("mailto:")) {
-                openExternal(url);
-            }
+    @Override
+    public String readClipboard() {
+        ClipboardManager clipboard =
+                (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null || !clipboard.hasPrimaryClip()) {
+            return "";
         }
-
-        @JavascriptInterface
-        public String getSettings() {
-            SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            try {
-                JSONObject json = new JSONObject();
-                json.put("apiKey", prefs.getString("apiKey", ""));
-                json.put("model", prefs.getString("model", ""));
-                json.put("approvalMode", prefs.getString("approvalMode", "default"));
-                return json.toString();
-            } catch (Exception error) {
-                return "{}";
-            }
+        ClipData clip = clipboard.getPrimaryClip();
+        if (clip == null || clip.getItemCount() == 0) {
+            return "";
         }
-
-        @JavascriptInterface
-        public void saveSettings(String payload) {
-            try {
-                JSONObject json = new JSONObject(payload == null ? "{}" : payload);
-                SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                prefs.edit()
-                        .putString("apiKey", json.optString("apiKey", ""))
-                        .putString("model", json.optString("model", ""))
-                        .putString("approvalMode", json.optString("approvalMode", "default"))
-                        .apply();
-            } catch (Exception error) {
-                Log.w(TAG, "Bad settings payload", error);
-            }
-        }
-
-        @JavascriptInterface
-        public void importFile() {
-            runOnUiThread(MainActivity.this::importFile);
-        }
-
-        @JavascriptInterface
-        public void restartApp() {
-            MainActivity.this.restartApp();
-        }
-
-        @JavascriptInterface
-        public void exitApp() {
-            MainActivity.this.exitApp();
-        }
-
-        @JavascriptInterface
-        public String getVersion() {
-            return BuildConfig.VERSION_NAME;
-        }
-
-        @JavascriptInterface
-        public void toast(String message) {
-            Toast.makeText(MainActivity.this, message == null ? "" : message,
-                    Toast.LENGTH_SHORT).show();
-        }
+        CharSequence value = clip.getItemAt(0).coerceToText(this);
+        return value == null ? "" : value.toString();
     }
 }

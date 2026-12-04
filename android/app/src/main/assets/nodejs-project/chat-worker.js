@@ -1,0 +1,146 @@
+'use strict';
+
+// Runs one headless Gemini CLI turn and streams its JSONL events to the app.
+const { parentPort, workerData } = require('node:worker_threads');
+const { pathToFileURL } = require('node:url');
+
+const data = workerData || {};
+const post = (stream, chunk) => {
+  try {
+    parentPort.postMessage({ stream, data: String(chunk) });
+  } catch {
+    /* parent gone */
+  }
+};
+
+// Workers get a fresh isolate, so the main thread's polyfills and Intl shim
+// are not inherited. Install them before the CLI bundle is imported.
+require('./intl-shim.js');
+const { File } = require('node:buffer');
+if (typeof globalThis.File === 'undefined') globalThis.File = File;
+if (!Array.prototype.toSorted) {
+  Object.defineProperty(Array.prototype, 'toSorted', {
+    value: function toSorted(compareFn) {
+      return [...this].sort(compareFn);
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Array.prototype.toReversed) {
+  Object.defineProperty(Array.prototype, 'toReversed', {
+    value: function toReversed() {
+      return [...this].reverse();
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Array.prototype.toSpliced) {
+  Object.defineProperty(Array.prototype, 'toSpliced', {
+    value: function toSpliced(...args) {
+      const copy = [...this];
+      copy.splice(...args);
+      return copy;
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Array.prototype.with) {
+  Object.defineProperty(Array.prototype, 'with', {
+    value: function with_(index, value) {
+      const copy = [...this];
+      copy[index] = value;
+      return copy;
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+if (!Object.groupBy) {
+  Object.groupBy = function groupBy(items, callback) {
+    const out = Object.create(null);
+    let i = 0;
+    for (const item of items) {
+      const key = callback(item, i++);
+      (out[key] ??= []).push(item);
+    }
+    return out;
+  };
+}
+if (!Promise.withResolvers) {
+  Promise.withResolvers = function withResolvers() {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+}
+
+// Patch write() instead of replacing the streams: Node's internals expect the
+// real process.stdout/stderr objects (kStdioWantsMoreDataCallback, etc.).
+process.stdout.write = (chunk, encoding, callback) => {
+  post('stdout', chunk);
+  if (typeof encoding === 'function') encoding();
+  else if (typeof callback === 'function') callback();
+  return true;
+};
+process.stderr.write = (chunk, encoding, callback) => {
+  post('stderr', chunk);
+  if (typeof encoding === 'function') encoding();
+  else if (typeof callback === 'function') callback();
+  return true;
+};
+
+// The CLI reads stdin only when it is not a TTY; -p must not wait on a pipe.
+if (process.stdin) {
+  try {
+    process.stdin.isTTY = true;
+  } catch {
+    /* ignore */
+  }
+  if (typeof process.stdin.setRawMode !== 'function') {
+    process.stdin.setRawMode = () => {};
+  }
+  process.stdin.on('error', () => {});
+}
+
+process.env.GEMINI_CLI_NO_RELAUNCH = '1';
+process.env.GEMINI_CLI_TRUST_WORKSPACE = 'true';
+process.env.GEMINI_CLI_HOME = data.geminiHome;
+process.env.HOME = data.home;
+process.env.TMPDIR = data.tmp;
+process.env.TMP = data.tmp;
+process.env.TEMP = data.tmp;
+process.env.TERM = 'xterm-256color';
+delete process.env.FORCE_COLOR;
+process.env.NO_COLOR = '1';
+if (!process.env.TERMUX_VERSION) process.env.TERMUX_VERSION = '0';
+if (data.apiKey) {
+  process.env.GEMINI_API_KEY = data.apiKey;
+  process.env.GEMINI_CLI_AUTH_OVERRIDE = 'gemini-api-key';
+}
+
+if (data.workspace) {
+  try {
+    process.chdir(data.workspace);
+  } catch {
+    /* keep default cwd */
+  }
+}
+
+const args = ['--prompt', data.prompt, '--output-format', 'stream-json'];
+if (data.model) args.push('--model', data.model);
+if (data.approvalMode && data.approvalMode !== 'default') {
+  args.push(`--approval-mode=${data.approvalMode}`);
+}
+if (data.sessionId) args.push('--resume', data.sessionId);
+process.argv = [process.execPath || 'node', data.bundlePath, ...args];
+
+import(pathToFileURL(data.bundlePath).href).catch((error) => {
+  post('stderr', `[worker] ${error && error.stack ? error.stack : error}\n`);
+  process.exitCode = 1;
+});

@@ -1,0 +1,79 @@
+package dev.geminicli.android
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Streams one headless CLI turn from the loopback backend. */
+class ChatClient(private val context: Context) {
+    suspend fun stream(
+        prompt: String,
+        sessionId: String?,
+        onEvent: suspend (JSONObject) -> Unit,
+    ): String? {
+        val port = RuntimeState.port
+        val token = RuntimeState.token
+        if (port <= 0) throw IllegalStateException("The CLI runtime is not ready.")
+
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL("http://127.0.0.1:$port/chat?token=$token")
+                .openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10_000
+                readTimeout = 300_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "text/event-stream")
+            }
+
+            val payload = JSONObject().apply {
+                put("prompt", prompt)
+                if (!sessionId.isNullOrBlank()) put("sessionId", sessionId)
+                put("apiKey", SettingsStore.apiKey(context))
+                put("model", SettingsStore.model(context))
+                put("approvalMode", SettingsStore.approvalMode(context))
+            }
+            OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use {
+                it.write(payload.toString())
+            }
+
+            if (connection.responseCode !in 200..299) {
+                val error = connection.errorStream?.bufferedReader()?.use { it.readText() }
+                    .orEmpty()
+                throw IllegalStateException("HTTP ${connection.responseCode}: $error")
+            }
+
+            var nextSession = sessionId
+            BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8)).use { reader ->
+                val data = StringBuilder()
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    when {
+                        line.startsWith("data:") -> data.append(line.substringAfter(':').trim())
+                        line.isEmpty() -> {
+                            if (data.isNotEmpty()) {
+                                val event = runCatching { JSONObject(data.toString()) }.getOrNull()
+                                if (event != null) {
+                                    if (event.optString("type") == "init") {
+                                        val id = event.optString("session_id")
+                                        if (id.isNotBlank()) nextSession = id
+                                    }
+                                    onEvent(event)
+                                }
+                                data.setLength(0)
+                            }
+                        }
+                    }
+                }
+            }
+            return nextSession
+        } finally {
+            connection?.disconnect()
+        }
+    }
+}

@@ -1,0 +1,10 @@
+package dev.geminicli.android
+
+interface UiActions {
+    fun importFile()
+    fun restartApp()
+    fun exitApp()
+    fun openUrl(url: String)
+    fun copyText(text: String)
+    fun readClipboard(): String
+}

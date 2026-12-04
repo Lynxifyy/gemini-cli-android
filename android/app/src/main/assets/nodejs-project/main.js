@@ -13,8 +13,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const { Worker } = require('node:worker_threads');
 const { Readable, Writable } = require('node:stream');
-const { pathToFileURL } = require('node:url');
 const { File } = require('node:buffer');
 
 const ROOT = __dirname;
@@ -346,6 +346,157 @@ function serveStatic(res, pathname) {
   });
 }
 
+let activeChat = null;
+
+function sendSse(res, event, payload) {
+  try {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+  } catch {
+    /* client disconnected */
+  }
+}
+
+function handleChat(req, res) {
+  if (activeChat) {
+    sendJson(res, 409, { ok: false, error: 'A chat turn is already running.' });
+    return;
+  }
+  readBody(req, 512 * 1024)
+    .then((raw) => {
+      let body;
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
+        return;
+      }
+      const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+      if (!prompt) {
+        sendJson(res, 400, { ok: false, error: 'prompt is required' });
+        return;
+      }
+      const sessionId =
+        typeof body.sessionId === 'string' ? body.sessionId : '';
+      const apiKey =
+        typeof body.apiKey === 'string' && body.apiKey
+          ? body.apiKey
+          : CONFIG.apiKey;
+      const model =
+        typeof body.model === 'string' && body.model
+          ? body.model
+          : CONFIG.model;
+      const approvalMode =
+        typeof body.approvalMode === 'string' && body.approvalMode
+          ? body.approvalMode
+          : CONFIG.approvalMode;
+
+      res.writeHead(200, {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+      res.write(': connected\n\n');
+
+      let finished = false;
+      let outBuffer = '';
+      let errBuffer = '';
+      const ping = setInterval(() => {
+        try {
+          res.write(': ping\n\n');
+        } catch {
+          /* ignore */
+        }
+      }, 15000);
+
+      const worker = new Worker(path.join(ROOT, 'chat-worker.js'), {
+        workerData: {
+          bundlePath: path.join(ROOT, 'bundle', 'gemini.js'),
+          prompt,
+          sessionId,
+          apiKey,
+          model,
+          approvalMode,
+          workspace: CONFIG.workspace,
+          geminiHome: CONFIG.geminiHome,
+          home: CONFIG.home,
+          tmp: CONFIG.tmp,
+        },
+      });
+      activeChat = worker;
+
+      const finish = (code) => {
+        if (finished) return;
+        finished = true;
+        clearInterval(ping);
+        sendSse(res, 'done', { code: typeof code === 'number' ? code : 0 });
+        try {
+          res.end();
+        } catch {
+          /* ignore */
+        }
+        if (activeChat === worker) activeChat = null;
+        worker.terminate().catch(() => {});
+      };
+
+      const emitLine = (line) => {
+        const text = line.trim();
+        if (!text) return;
+        let event;
+        try {
+          event = JSON.parse(text);
+        } catch {
+          sendSse(res, 'log', { text });
+          return;
+        }
+        if (event && typeof event.type === 'string') {
+          sendSse(res, event.type, event);
+          if (event.type === 'result') setTimeout(() => finish(0), 100);
+        } else {
+          sendSse(res, 'log', { text });
+        }
+      };
+
+      worker.on('message', (message) => {
+        if (!message || typeof message.data !== 'string') return;
+        if (message.stream === 'stdout') {
+          outBuffer += message.data;
+          let index;
+          while ((index = outBuffer.indexOf('\n')) >= 0) {
+            emitLine(outBuffer.slice(0, index));
+            outBuffer = outBuffer.slice(index + 1);
+          }
+        } else if (message.stream === 'stderr') {
+          errBuffer += message.data;
+          let index;
+          while ((index = errBuffer.indexOf('\n')) >= 0) {
+            const line = errBuffer.slice(0, index);
+            errBuffer = errBuffer.slice(index + 1);
+            if (line.trim()) console.error('[chat-worker]', line.trim());
+          }
+        }
+      });
+      worker.on('error', (error) => {
+        sendSse(res, 'error', {
+          message: error && error.message ? error.message : String(error),
+        });
+        finish(1);
+      });
+      worker.on('exit', (code) => finish(code));
+      res.on('close', () => {
+        if (!finished) {
+          finished = true;
+          clearInterval(ping);
+          if (activeChat === worker) activeChat = null;
+          worker.terminate().catch(() => {});
+        }
+      });
+    })
+    .catch((error) => {
+      sendJson(res, 400, { ok: false, error: String(error) });
+    });
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -371,6 +522,7 @@ const server = http.createServer(async (req, res) => {
     url.pathname === '/input' ||
     url.pathname === '/resize' ||
     url.pathname === '/config' ||
+    url.pathname === '/chat' ||
     url.pathname === '/restart' ||
     url.pathname === '/exit';
 
@@ -444,6 +596,11 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/chat' && req.method === 'POST') {
+    handleChat(req, res);
+    return;
+  }
+
   if (url.pathname === '/restart' && req.method === 'POST') {
     sendJson(res, 200, { ok: true });
     setTimeout(() => process.exit(0), 50);
@@ -472,26 +629,9 @@ server.listen(CONFIG.port, '127.0.0.1', () => {
   sendStatus('ready', { port: address.port, pid: process.pid });
 });
 
-// ---------------------------------------------------------------------------
-// Start the CLI
-// ---------------------------------------------------------------------------
-
-const bundlePath = path.join(ROOT, 'bundle', 'gemini.js');
-const args = [];
-if (CONFIG.approvalMode && CONFIG.approvalMode !== 'default') {
-  args.push(`--approval-mode=${CONFIG.approvalMode}`);
-}
-if (CONFIG.model) args.push('--model', CONFIG.model);
-args.push(...(Array.isArray(CONFIG.extraArgs) ? CONFIG.extraArgs : []));
-process.argv = [process.execPath || 'node', bundlePath, ...args];
-
-setTimeout(() => {
-  import(pathToFileURL(bundlePath).href).catch((error) => {
-    exited = true;
-    reportError('cli', error);
-    sendStatus('exit', { code: 1, error: String(error) });
-  });
-}, 0);
+// The terminal CLI is not started at boot. /chat runs one headless turn per
+// request in a worker, which keeps the app responsive and gives the native UI
+// structured stream-json events instead of an ANSI terminal screen.
 
 process.on('exit', (code) => {
   exited = true;
