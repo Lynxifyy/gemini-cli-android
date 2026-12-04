@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APK=android/app/build/outputs/apk/debug/app-debug.apk
+COMPONENT=dev.geminicli.android.debug/dev.geminicli.android.MainActivity
+
+adb wait-for-device
+for _ in $(seq 1 30); do
+  if adb shell pm list packages >/dev/null 2>&1; then
+    break
+  fi
+  sleep 5
+done
+
+installed=0
+for _ in $(seq 1 5); do
+  if adb install --no-streaming -r "$APK"; then
+    installed=1
+    break
+  fi
+  sleep 15
+  adb wait-for-device || true
+done
+if [ "$installed" != "1" ]; then
+  echo "Could not install the debug APK" >&2
+  exit 1
+fi
+
+adb shell wm dismiss-keyguard || true
+for _ in $(seq 1 5); do
+  if adb shell am start -W -n "$COMPONENT"; then
+    break
+  fi
+  sleep 10
+done
+
+rm -f ui.xml
+for _ in $(seq 1 24); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+  if grep -q "Where should we start?" ui.xml 2>/dev/null; then
+    break
+  fi
+  sleep 5
+done
+
+adb exec-out screencap -p > screenshot.png || true
+adb logcat -d > logcat.txt || true
+
+if ! grep -q "Where should we start?" ui.xml 2>/dev/null; then
+  echo "The Compose chat home did not render" >&2
+  cat ui.xml || true
+  exit 1
+fi
+if grep -q "FATAL EXCEPTION" logcat.txt; then
+  echo "FATAL EXCEPTION in logcat" >&2
+  grep -A20 "FATAL EXCEPTION" logcat.txt || true
+  exit 1
+fi
+echo "Emulator smoke passed"
