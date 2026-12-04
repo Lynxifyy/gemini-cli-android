@@ -1,4 +1,5 @@
 package com.gemini.ui
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -6,8 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -16,134 +17,552 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.BuildConfig
+import dev.geminicli.android.ChatStore
 import dev.geminicli.android.RuntimeState
+import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.UiActions
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-@Composable fun Page(title: String, back: (() -> Unit)? = null, c: @Composable ColumnScope.() -> Unit) { val p = LocalPal.current
- Box(Modifier.fillMaxSize(), Alignment.TopCenter) { Column(Modifier.widthIn(max = 760.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp, 16.dp)) {
-  Row(verticalAlignment = CenterVertically) { back?.let { IconButton(it) { Icon(Icons.Outlined.ArrowBack, null, tint = p.text) } }; Text(title, fontSize = 30.sp, color = p.text) }
-  Spacer(Modifier.height(16.dp)); c() } } }
-@Composable fun Head(t: String) = Text(t, Modifier.padding(12.dp, 20.dp, 0.dp, 6.dp), color = LocalPal.current.sub, fontSize = 14.sp)
-@Composable fun Item(icon: ImageVector, title: String, sub: String? = null, onClick: () -> Unit = {}, end: @Composable () -> Unit = {}) { val p = LocalPal.current
- Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(12.dp, 14.dp), verticalAlignment = CenterVertically) {
-  Icon(icon, null, tint = p.sub); Spacer(Modifier.width(16.dp)); Column(Modifier.weight(1f)) { Text(title, color = p.text, fontSize = 16.sp); sub?.let { Text(it, color = p.sub, fontSize = 14.sp) } }; end() } }
-@Composable fun Nav(icon: ImageVector, title: String, sub: String? = null, go: () -> Unit) = Item(icon, title, sub, go) { Icon(Icons.Outlined.ChevronRight, null, tint = LocalPal.current.sub) }
-@Composable fun Tog(icon: ImageVector, title: String, sub: String? = null, init: Boolean = false) { var on by remember { mutableStateOf(init) }
- Item(icon, title, sub, { on = !on }) { Switch(on, { on = it }) } }
-@Composable fun Opt(title: String, sub: String?, sel: Boolean, locked: Boolean = false, click: () -> Unit) { val p = LocalPal.current
- Item(if (locked) Icons.Outlined.Lock else Icons.Outlined.Circle, title, sub, click) { if (sel) Icon(Icons.Outlined.Check, null, tint = p.accent) } }
-@Composable fun Tile(icon: ImageVector, title: String, desc: String, mod: Modifier) { val p = LocalPal.current
- Column(mod.clip(RoundedCornerShape(20.dp)).background(p.input).clickable { }.padding(18.dp)) { Icon(icon, null, tint = p.accent); Spacer(Modifier.height(24.dp)); Text(title, color = p.text, fontSize = 16.sp); Text(desc, color = p.sub, fontSize = 13.sp) } }
-@Composable fun Grid(items: List<Triple<ImageVector, String, String>>) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
- items.chunked(2).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { r.forEach { Tile(it.first, it.second, it.third, Modifier.weight(1f)) }; if (r.size == 1) Spacer(Modifier.weight(1f)) } } }
+@Composable
+fun Page(title: String, back: (() -> Unit)? = null, c: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPal.current
+    Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 760.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(20.dp, 16.dp),
+        ) {
+            Row(verticalAlignment = CenterVertically) {
+                back?.let { IconButton(it) { Icon(Icons.Outlined.ArrowBack, null, tint = p.text) } }
+                Text(title, fontSize = 30.sp, color = p.text)
+            }
+            Spacer(Modifier.height(16.dp))
+            c()
+        }
+    }
+}
 
-@Composable fun SearchScreen(open: () -> Unit) = Page("Search") { val p = LocalPal.current
- Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.input).padding(16.dp), verticalAlignment = CenterVertically) { Icon(Icons.Outlined.Search, null, tint = p.sub); Spacer(Modifier.width(12.dp)); Text("Search chats", color = p.sub, fontSize = 17.sp) }
- Head("Recent"); listOf("Fix Gradle build error", "Termux + Gemini CLI setup", "Material 3 theme ideas", "Regex for log parsing", "Explain coroutines").forEach { Item(Icons.Outlined.ChatBubbleOutline, it, onClick = open) } }
-@Composable fun GemsScreen() = Page("Gems") { Head("Made by Google"); Grid(listOf(Triple(Icons.Outlined.AutoStories, "Storybook", "Illustrated stories"), Triple(Icons.Outlined.Lightbulb, "Brainstormer", "Ideas on demand"), Triple(Icons.Outlined.Work, "Career guide", "Plan your next move"), Triple(Icons.Outlined.Code, "Coding partner", "Build and debug"), Triple(Icons.Outlined.School, "Learning coach", "Study smarter"), Triple(Icons.Outlined.Edit, "Writing editor", "Polish your drafts")))
- Spacer(Modifier.height(16.dp)); FilledTonalButton({}) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text("New Gem") } }
-@Composable fun CreateScreen() = Page("Create") { Grid(listOf(Triple(Icons.Outlined.Image, "Create image", "From a prompt"), Triple(Icons.Outlined.Videocam, "Create video", "Short clips"), Triple(Icons.Outlined.Dashboard, "Canvas", "Docs and code, live"), Triple(Icons.Outlined.TravelExplore, "Deep Research", "Multi-step reports"))) }
-@Composable fun ActivityScreen() = Page("Activity") { Tog(Icons.Outlined.History, "Save activity", "Chats are saved to your account", true); Tog(Icons.Outlined.Mic, "Include audio recordings"); Head("Auto-delete"); Nav(Icons.Outlined.Timer, "Keep for", "18 months") {}; Nav(Icons.Outlined.DeleteSweep, "Delete activity") {} }
-@Composable fun LearningScreen() = Page("Guided learning") { Grid(listOf(Triple(Icons.Outlined.Functions, "Math", "Step by step"), Triple(Icons.Outlined.Science, "Science", "Explore concepts"), Triple(Icons.Outlined.Translate, "Languages", "Practice speaking"), Triple(Icons.Outlined.Code, "Programming", "Learn by doing"))) }
+@Composable
+fun Head(t: String) = Text(
+    t,
+    Modifier.padding(12.dp, 20.dp, 0.dp, 6.dp),
+    color = LocalPal.current.sub,
+    fontSize = 14.sp,
+)
+
+@Composable
+fun Item(
+    icon: ImageVector,
+    title: String,
+    sub: String? = null,
+    onClick: () -> Unit = {},
+    end: @Composable () -> Unit = {},
+) {
+    val p = LocalPal.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+            .padding(12.dp, 14.dp),
+        verticalAlignment = CenterVertically,
+    ) {
+        Icon(icon, null, tint = p.sub)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = p.text, fontSize = 16.sp)
+            sub?.let { Text(it, color = p.sub, fontSize = 14.sp) }
+        }
+        end()
+    }
+}
+
+@Composable
+fun Nav(icon: ImageVector, title: String, sub: String? = null, go: () -> Unit) =
+    Item(icon, title, sub, go) { Icon(Icons.Outlined.ChevronRight, null, tint = LocalPal.current.sub) }
+
+@Composable
+fun ToggleRow(
+    icon: ImageVector,
+    title: String,
+    sub: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Item(icon, title, sub, { onCheckedChange(!checked) }) {
+        Switch(checked, onCheckedChange)
+    }
+}
+
+@Composable
+fun Opt(title: String, sub: String?, sel: Boolean, click: () -> Unit) {
+    val p = LocalPal.current
+    Item(Icons.Outlined.Circle, title, sub, click) {
+        if (sel) Icon(Icons.Outlined.Check, null, tint = p.accent)
+    }
+}
+
+private fun date(ts: Long): String =
+    if (ts <= 0) "Unknown date"
+    else SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(ts))
+
+private fun preview(chat: SavedChat): String =
+    chat.preview.ifBlank { "${chat.turns.size} turns" }
+
+@Composable
+fun SearchScreen(chats: List<SavedChat>, onOpen: (SavedChat) -> Unit, onDelete: (SavedChat) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val results = remember(query, chats) {
+        val needle = query.trim().lowercase()
+        if (needle.isEmpty()) chats
+        else chats.filter { chat ->
+            chat.title.lowercase().contains(needle) ||
+                chat.turns.any {
+                    it.prompt.lowercase().contains(needle) ||
+                        it.answer.lowercase().contains(needle)
+                }
+        }
+    }
+    Page("Search") {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search saved chats") },
+            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            singleLine = true,
+        )
+        Head(if (query.isBlank()) "Saved chats" else "${results.size} results")
+        if (results.isEmpty()) {
+            Text(
+                if (chats.isEmpty()) "No saved chats yet. Start a chat and it will appear here."
+                else "No chats match \"$query\".",
+                color = LocalPal.current.sub,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
+        results.forEach { chat ->
+            Item(
+                Icons.Outlined.ChatBubbleOutline,
+                chat.title.ifBlank { "Untitled chat" },
+                "${date(chat.updatedAt)} · ${preview(chat)}",
+                { onOpen(chat) },
+            ) {
+                IconButton({ onDelete(chat) }) {
+                    Icon(Icons.Outlined.DeleteOutline, "Delete chat", tint = LocalPal.current.sub)
+                }
+            }
+        }
+    }
+}
+
+data class PromptStarter(
+    val icon: ImageVector,
+    val title: String,
+    val description: String,
+    val prompt: String,
+)
+
+@Composable
+private fun StarterGrid(items: List<PromptStarter>, onUse: (String) -> Unit) {
+    val p = LocalPal.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        items.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { item ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(p.input)
+                            .clickable { onUse(item.prompt) }.padding(18.dp),
+                    ) {
+                        Icon(item.icon, null, tint = p.accent)
+                        Spacer(Modifier.height(24.dp))
+                        Text(item.title, color = p.text, fontSize = 16.sp)
+                        Text(item.description, color = p.sub, fontSize = 13.sp)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+fun GemsScreen(onUse: (String) -> Unit) {
+    Page("Gems") {
+        Text(
+            "Prompt starters. Pick one to load it into the composer, then edit and send.",
+            color = LocalPal.current.sub,
+            fontSize = 14.sp,
+        )
+        Head("Built-in starters")
+        StarterGrid(
+            listOf(
+                PromptStarter(Icons.Outlined.AutoStories, "Storybook", "Write an illustrated story", "Write a short illustrated storybook for a child about a brave little robot. Include the full text and an illustration prompt for each page."),
+                PromptStarter(Icons.Outlined.Lightbulb, "Brainstormer", "Generate and rank ideas", "Brainstorm 10 original ideas for a weekend project. Rank them by effort and impact, then recommend one."),
+                PromptStarter(Icons.Outlined.Work, "Career guide", "Plan your next move", "Help me plan my next career move. Ask for my current role and goals, then give a 90-day plan."),
+                PromptStarter(Icons.Outlined.Code, "Coding partner", "Build and debug code", "Act as a coding partner. I will describe a bug or feature; ask for the minimum context, then propose a patch and tests."),
+                PromptStarter(Icons.Outlined.School, "Learning coach", "Study smarter", "Create a 7-day study plan for a topic I choose. Include daily goals, practice exercises, and a final self-test."),
+                PromptStarter(Icons.Outlined.Edit, "Writing editor", "Polish your drafts", "Edit the text I paste next. Preserve my voice, fix clarity and grammar, and list the most important changes."),
+            ),
+            onUse,
+        )
+    }
+}
+
+@Composable
+fun CreateScreen(onUse: (String) -> Unit) {
+    Page("Create") {
+        Text(
+            "These starters turn a request into a structured Gemini CLI task.",
+            color = LocalPal.current.sub,
+            fontSize = 14.sp,
+        )
+        Head("Starters")
+        StarterGrid(
+            listOf(
+                PromptStarter(Icons.Outlined.TravelExplore, "Deep research", "Multi-step report", "Research this topic in depth: [topic]. Produce a structured report with sources, open questions, and a short executive summary."),
+                PromptStarter(Icons.Outlined.Description, "Draft a document", "From an outline", "Draft a clear document from this outline: [outline]. Use headings, short paragraphs, and a summary at the end."),
+                PromptStarter(Icons.Outlined.Code, "Build a prototype", "Working code", "Build a small working prototype for: [idea]. Keep it minimal, include run instructions, and verify it runs."),
+                PromptStarter(Icons.Outlined.Dashboard, "Analyze data", "Find the signal", "Analyze the data I provide. Describe the columns, find trends and outliers, and recommend next steps."),
+            ),
+            onUse,
+        )
+    }
+}
+
+@Composable
+fun LearningScreen(onUse: (String) -> Unit) {
+    Page("Guided learning") {
+        Text(
+            "Pick a subject to load a study prompt into the composer.",
+            color = LocalPal.current.sub,
+            fontSize = 14.sp,
+        )
+        Head("Subjects")
+        StarterGrid(
+            listOf(
+                PromptStarter(Icons.Outlined.Functions, "Math", "Step by step", "Teach me this math topic step by step: [topic]. Start with a worked example, then give me three practice problems with answers."),
+                PromptStarter(Icons.Outlined.Science, "Science", "Explore concepts", "Explain this science concept with a simple model, a real-world example, and a short quiz: [concept]."),
+                PromptStarter(Icons.Outlined.Translate, "Languages", "Practice speaking", "Practice [language] with me. Start a short dialogue at my level, correct my mistakes gently, and give me five useful phrases."),
+                PromptStarter(Icons.Outlined.Code, "Programming", "Learn by doing", "Teach me [programming topic] by building a tiny project. Give me the code in small steps and an exercise after each step."),
+            ),
+            onUse,
+        )
+    }
+}
+
+@Composable
+fun ActivityScreen(
+    chats: List<SavedChat>,
+    onOpen: (SavedChat) -> Unit,
+    onDelete: (SavedChat) -> Unit,
+    onClear: () -> Unit,
+    saveHistory: Boolean,
+    onSaveHistory: (Boolean) -> Unit,
+) {
+    var confirmClear by remember { mutableStateOf(false) }
+    var turns by remember(chats) { mutableIntStateOf(0) }
+    LaunchedEffect(chats) {
+        var count = 0
+        chats.forEach { count += it.turns.size }
+        turns = count
+    }
+    Page("Activity") {
+        Text(
+            "$turns turns in ${chats.size} saved chats. Everything stays on this device.",
+            color = LocalPal.current.sub,
+            fontSize = 14.sp,
+        )
+        ToggleRow(
+            Icons.Outlined.History,
+            "Save chat history",
+            "Keep chats on this device for search and resume",
+            saveHistory,
+            onSaveHistory,
+        )
+        Head("Recent chats")
+        if (chats.isEmpty()) {
+            Text(
+                "No saved chats yet.",
+                color = LocalPal.current.sub,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
+        chats.forEach { chat ->
+            Item(
+                Icons.Outlined.ChatBubbleOutline,
+                chat.title.ifBlank { "Untitled chat" },
+                "${date(chat.updatedAt)} · ${preview(chat)}",
+                { onOpen(chat) },
+            ) {
+                IconButton({ onDelete(chat) }) {
+                    Icon(Icons.Outlined.DeleteOutline, "Delete chat", tint = LocalPal.current.sub)
+                }
+            }
+        }
+        if (chats.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton({ confirmClear = true }, Modifier.fillMaxWidth()) {
+                Icon(Icons.Outlined.DeleteSweep, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Clear all chat history")
+            }
+        }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear chat history?") },
+            text = { Text("This deletes every saved chat on this device. It cannot be undone.") },
+            confirmButton = {
+                TextButton({ onClear(); confirmClear = false }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton({ confirmClear = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
 private fun approvalLabel(id: String): String = when (id) {
- "auto_edit" -> "Auto-edit"
- "yolo" -> "YOLO"
- "plan" -> "Plan"
- else -> "Ask for approval"
+    "auto_edit" -> "Auto-edit"
+    "yolo" -> "YOLO"
+    "plan" -> "Plan"
+    else -> "Ask for approval"
 }
 
-@Composable fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions) {
- val context = LocalContext.current
- val key = SettingsStore.apiKey(context)
- val model = SettingsStore.model(context)
- val approval = SettingsStore.approvalMode(context)
- Page("Settings") {
-  Item(Icons.Outlined.Terminal, "Gemini CLI", if (state.ready) "On-device backend ready" else "Starting…") {
-   Text(if (state.ready) "Online" else "…", color = LocalPal.current.accent)
-  }
-  Head("General")
-  Nav(Icons.Outlined.Palette, "Appearance", "Theme and animations") { go("appearance") }
-  Nav(Icons.Outlined.Memory, "Model", model) { go("model") }
-  Nav(Icons.Outlined.Extension, "Connected apps") { go("extensions") }
-  Nav(Icons.Outlined.Lock, "Privacy & safety") { go("privacy") }
-  Head("CLI")
-  Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") {}
-  Nav(Icons.Outlined.Key, "API key", if (key.isBlank()) "Not set" else "••••${key.takeLast(4)}") { go("apiKey") }
-  Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
-  Nav(Icons.Outlined.UploadFile, "Import file", "Add a file to the workspace") { actions.importFile() }
-  Head("About")
-  Nav(Icons.Outlined.Info, "About & licences") { go("about") }
-  Nav(Icons.Outlined.RestartAlt, "Restart app") { actions.restartApp() }
-  Nav(Icons.Outlined.PowerSettingsNew, "Exit") { actions.exitApp() }
- }
+@Composable
+fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions) {
+    val context = LocalContext.current
+    val key = SettingsStore.apiKey(context)
+    val model = SettingsStore.model(context)
+    val approval = SettingsStore.approvalMode(context)
+    Page("Settings") {
+        Item(Icons.Outlined.Terminal, "Gemini CLI", if (state.ready) "On-device backend ready" else "Starting…", { go("backend") }) {
+            Text(if (state.ready) "Online" else "…", color = LocalPal.current.accent)
+        }
+        Head("General")
+        Nav(Icons.Outlined.Palette, "Appearance", "Theme and animations") { go("appearance") }
+        Nav(Icons.Outlined.Memory, "Model", modelName(model)) { go("model") }
+        Nav(Icons.Outlined.Folder, "Workspace files", "Files Gemini can read and edit") { go("workspace") }
+        Nav(Icons.Outlined.Lock, "Privacy & safety") { go("privacy") }
+        Head("CLI")
+        Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") { go("backend") }
+        Nav(Icons.Outlined.Key, "API key", if (key.isBlank()) "Not set" else "••••${key.takeLast(4)}") { go("apiKey") }
+        Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
+        Nav(Icons.Outlined.UploadFile, "Import file", "Add a file to the workspace") { actions.importFile() }
+        Head("About")
+        Nav(Icons.Outlined.Info, "About & licences") { go("about") }
+        Nav(Icons.Outlined.RestartAlt, "Restart app") { actions.restartApp() }
+        Nav(Icons.Outlined.PowerSettingsNew, "Exit") { actions.exitApp() }
+    }
 }
 
-@Composable fun ApiKeyScreen(back: () -> Unit) {
- val context = LocalContext.current
- var value by remember { mutableStateOf(SettingsStore.apiKey(context)) }
- var visible by remember { mutableStateOf(false) }
- Page("API key", back) {
-  Text("Stored on this device only. Create a key at aistudio.google.com/apikey.", color = LocalPal.current.sub, fontSize = 14.sp)
-  Spacer(Modifier.height(8.dp))
-  OutlinedTextField(
-   value = value,
-   onValueChange = { value = it },
-   modifier = Modifier.fillMaxWidth(),
-   label = { Text("Gemini API key") },
-   singleLine = true,
-   visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-  )
-  Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = CenterVertically) {
-   TextButton({ visible = !visible }) { Text(if (visible) "Hide" else "Show") }
-   Spacer(Modifier.weight(1f))
-   Button({ SettingsStore.setApiKey(context, value.trim()); back() }) { Text("Save") }
-  }
- }
+@Composable
+fun ApiKeyScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    var value by remember { mutableStateOf(SettingsStore.apiKey(context)) }
+    var visible by remember { mutableStateOf(false) }
+    Page("API key", back) {
+        Text("Stored on this device only. Create a key at aistudio.google.com/apikey.", color = LocalPal.current.sub, fontSize = 14.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Gemini API key") },
+            singleLine = true,
+            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = CenterVertically) {
+            TextButton({ visible = !visible }) { Text(if (visible) "Hide" else "Show") }
+            Spacer(Modifier.weight(1f))
+            Button({ SettingsStore.setApiKey(context, value.trim()); back() }) { Text("Save") }
+        }
+    }
 }
 
-@Composable fun ApprovalScreen(back: () -> Unit) {
- val context = LocalContext.current
- var current by remember { mutableStateOf(SettingsStore.approvalMode(context)) }
- val options = listOf(
-  "default" to "Ask for approval",
-  "auto_edit" to "Auto-edit (file edits)",
-  "yolo" to "YOLO (all tools)",
-  "plan" to "Plan (read-only)",
- )
- Page("Tool approval", back) {
-  Text("Headless turns cannot show approval prompts. Choose how much the CLI may do on its own.", color = LocalPal.current.sub, fontSize = 13.sp)
-  options.forEach { (id, label) ->
-   Opt(label, null, current == id) {
-    SettingsStore.setApprovalMode(context, id)
-    current = id
-    back()
-   }
-  }
- }
+@Composable
+fun ApprovalScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    var current by remember { mutableStateOf(SettingsStore.approvalMode(context)) }
+    val options = listOf(
+        "default" to "Ask for approval",
+        "auto_edit" to "Auto-edit (file edits)",
+        "yolo" to "YOLO (all tools)",
+        "plan" to "Plan (read-only)",
+    )
+    Page("Tool approval", back) {
+        Text(
+            "Headless turns cannot show approval prompts. Choose how much the CLI may do on its own in Chat mode. Task mode always uses YOLO so it can complete tasks.",
+            color = LocalPal.current.sub,
+            fontSize = 13.sp,
+        )
+        options.forEach { (id, label) ->
+            Opt(label, null, current == id) {
+                SettingsStore.setApprovalMode(context, id)
+                current = id
+                back()
+            }
+        }
+    }
 }
 
-@Composable fun ModelSettingsScreen(back: () -> Unit) {
- val context = LocalContext.current
- var value by remember { mutableStateOf(SettingsStore.model(context)) }
- Page("Model", back) {
-  OutlinedTextField(
-   value = value,
-   onValueChange = { value = it },
-   modifier = Modifier.fillMaxWidth(),
-   label = { Text("Gemini model ID") },
-   singleLine = true,
-  )
-  Spacer(Modifier.height(8.dp))
-  Text("Default: ${SettingsStore.DEFAULT_MODEL}. Use a model your API key can access.", color = LocalPal.current.sub, fontSize = 13.sp)
-  Button({ SettingsStore.setModel(context, value.trim().ifBlank { SettingsStore.DEFAULT_MODEL }); back() }, Modifier.padding(top = 12.dp)) { Text("Save") }
- }
+@Composable
+fun ModelSettingsScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    var value by remember { mutableStateOf(SettingsStore.model(context)) }
+    var custom by remember { mutableStateOf(if (Models.any { it.id == value }) "" else value) }
+    Page("Model", back) {
+        Text(
+            "Choose a model the Gemini CLI supports. Auto lets the CLI pick.",
+            color = LocalPal.current.sub,
+            fontSize = 13.sp,
+        )
+        Models.forEach { model ->
+            Opt(model.name, "${model.description} · ${model.id}", value == model.id) {
+                value = model.id
+                SettingsStore.setModel(context, model.id)
+                back()
+            }
+        }
+        Head("Custom model ID")
+        OutlinedTextField(
+            value = custom,
+            onValueChange = { custom = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Model ID") },
+            singleLine = true,
+        )
+        Button(
+            {
+                val id = custom.trim().ifBlank { SettingsStore.DEFAULT_MODEL }
+                SettingsStore.setModel(context, id)
+                back()
+            },
+            Modifier.padding(top = 12.dp),
+        ) { Text("Use custom model") }
+    }
 }
-@Composable fun AppearanceScreen(mode: Int, set: (Int) -> Unit, anim: Boolean, setAnim: (Boolean) -> Unit, back: () -> Unit) = Page("Appearance", back) {
- Head("Theme"); listOf("Dark", "Light", "System default").forEachIndexed { i, s -> Opt(s, null, mode == i) { set(i) } }
- Head("Motion"); Item(Icons.Outlined.Animation, "Response animations", "Orbiting dots and shimmer status", { setAnim(!anim) }) { Switch(anim, setAnim) } }
-@Composable fun ModelScreen(sel: Int, set: (Int) -> Unit, back: () -> Unit) = Page("Model", back) { Models.forEachIndexed { i, m -> Opt(m.first, m.second, sel == i, m.third) { if (!m.third) set(i) } } }
-@Composable fun PrivacyScreen(back: () -> Unit) = Page("Privacy & safety", back) { Tog(Icons.Outlined.Fingerprint, "Require biometrics"); Tog(Icons.Outlined.VisibilityOff, "Hide in recents", null, true); Nav(Icons.Outlined.Download, "Export chats") {}; Nav(Icons.Outlined.Delete, "Clear local data") {} }
-@Composable fun ExtensionsScreen(back: () -> Unit) = Page("Connected apps", back) { listOf(Icons.Outlined.Search to "Google Search", Icons.Outlined.Map to "Google Maps", Icons.Outlined.Mail to "Gmail", Icons.Outlined.Folder to "Google Drive", Icons.Outlined.PlayArrow to "YouTube", Icons.Outlined.Terminal to "MCP servers").forEach { Tog(it.first, it.second, null, true) } }
-@Composable fun AboutScreen(back: () -> Unit) = Page("About", back) { Row(Modifier.padding(12.dp), verticalAlignment = CenterVertically) { GeminiStar(40.dp); Spacer(Modifier.width(16.dp)); Column { Text("Gemini UI", fontSize = 20.sp, color = LocalPal.current.text); Text("Version ${BuildConfig.VERSION_NAME} · Material 3", color = LocalPal.current.sub) } }
- Nav(Icons.Outlined.Description, "Open-source licences") {}; Nav(Icons.Outlined.Gavel, "Terms of service") {}; Nav(Icons.Outlined.Shield, "Privacy policy") {} }
+
+@Composable
+fun AppearanceScreen(mode: Int, set: (Int) -> Unit, anim: Boolean, setAnim: (Boolean) -> Unit, back: () -> Unit) = Page("Appearance", back) {
+    Head("Theme")
+    listOf("Dark", "Light", "System default").forEachIndexed { i, s -> Opt(s, null, mode == i) { set(i) } }
+    Head("Motion")
+    ToggleRow(Icons.Outlined.Animation, "Response animations", "Orbiting dots and shimmer status", anim, setAnim)
+}
+
+@Composable
+fun BackendScreen(back: () -> Unit, state: RuntimeState) = Page("Backend", back) {
+    val p = LocalPal.current
+    Text("The Gemini CLI runs inside this app through nodejs-mobile.", color = p.sub, fontSize = 14.sp)
+    Head("Status")
+    Item(Icons.Outlined.Terminal, if (state.ready) "Running" else "Starting", if (state.ready) "127.0.0.1:${state.port}" else null)
+    Item(Icons.Outlined.Lock, "Loopback only", "Every /chat request requires the per-launch token")
+    Item(Icons.Outlined.Memory, "Runtime", "Node.js 18 · headless stream-json")
+    Head("Endpoints")
+    Text("/health · /chat · /config", color = p.sub, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+}
+
+private fun workspaceFiles(context: android.content.Context): List<File> =
+    File(context.filesDir, "workspace").listFiles()
+        ?.filter { it.isFile }
+        ?.sortedBy { it.name.lowercase() }
+        ?: emptyList()
+
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
+}
+
+@Composable
+fun WorkspaceScreen(back: () -> Unit, actions: UiActions) {
+    val context = LocalContext.current
+    var files by remember { mutableStateOf(workspaceFiles(context)) }
+    val imported = RuntimeState.importedFile
+    LaunchedEffect(imported) { files = workspaceFiles(context) }
+    Page("Workspace files", back) {
+        Text(
+            "Imported files live in the CLI workspace. Reference one in a prompt with @filename.",
+            color = LocalPal.current.sub,
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Button({ actions.importFile() }) {
+            Icon(Icons.Outlined.UploadFile, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Import file")
+        }
+        Head("${files.size} files")
+        if (files.isEmpty()) {
+            Text(
+                "No files yet. Use the + button in the composer or Import file.",
+                color = LocalPal.current.sub,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
+        files.forEach { file ->
+            Item(Icons.Outlined.Description, file.name, formatSize(file.length())) {
+                IconButton({
+                    file.delete()
+                    files = workspaceFiles(context)
+                }) { Icon(Icons.Outlined.DeleteOutline, "Delete file", tint = LocalPal.current.sub) }
+            }
+        }
+    }
+}
+
+@Composable
+fun PrivacyScreen(back: () -> Unit, actions: UiActions, onClearAll: () -> Unit) {
+    val context = LocalContext.current
+    var chats by remember { mutableStateOf(ChatStore.load(context)) }
+    var confirmClear by remember { mutableStateOf(false) }
+    Page("Privacy & safety", back) {
+        Text(
+            "Chats are stored in this app's private storage. They are never uploaded by the UI.",
+            color = LocalPal.current.sub,
+            fontSize = 13.sp,
+        )
+        Head("Your data")
+        Nav(Icons.Outlined.Download, "Export chats", "${chats.size} saved chats as JSON") {
+            actions.shareText(ChatStore.export(context))
+        }
+        Nav(Icons.Outlined.Delete, "Clear chat history", "${chats.size} saved chats") { confirmClear = true }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear chat history?") },
+            text = { Text("This deletes every saved chat on this device.") },
+            confirmButton = {
+                TextButton({
+                    onClearAll()
+                    chats = emptyList()
+                    confirmClear = false
+                }) { Text("Clear") }
+            },
+            dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun AboutScreen(back: () -> Unit, actions: UiActions) = Page("About", back) {
+    Row(Modifier.padding(12.dp), verticalAlignment = CenterVertically) {
+        GeminiStar(40.dp)
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text("Gemini CLI Android", fontSize = 20.sp, color = LocalPal.current.text)
+            Text("Version ${BuildConfig.VERSION_NAME} · Material 3", color = LocalPal.current.sub)
+        }
+    }
+    Head("Project")
+    Nav(Icons.Outlined.Code, "Source code") { actions.openUrl("https://github.com/Lynxifyy/gemini-cli-android") }
+    Nav(Icons.Outlined.Terminal, "Gemini CLI") { actions.openUrl("https://github.com/google-gemini/gemini-cli") }
+    Nav(Icons.Outlined.Description, "Licences") { actions.openUrl("https://github.com/google-gemini/gemini-cli/blob/main/LICENSE") }
+}

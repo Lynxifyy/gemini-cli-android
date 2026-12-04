@@ -4,7 +4,7 @@ import android.content.Context
 
 object SettingsStore {
     const val PREFS = "gemini_settings"
-    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
+    const val DEFAULT_MODEL = "auto"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -22,6 +22,11 @@ object SettingsStore {
     fun themeMode(context: Context): Int = prefs(context).getInt("themeMode", 0)
 
     fun motion(context: Context): Boolean = prefs(context).getBoolean("motion", true)
+
+    fun mode(context: Context): String =
+        prefs(context).getString("mode", "chat")?.takeIf { it == "task" } ?: "chat"
+
+    fun saveHistory(context: Context): Boolean = prefs(context).getBoolean("saveHistory", true)
 
     fun setApiKey(context: Context, value: String) {
         prefs(context).edit().putString("apiKey", value).apply()
@@ -41,5 +46,13 @@ object SettingsStore {
 
     fun setMotion(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("motion", value).apply()
+    }
+
+    fun setMode(context: Context, value: String) {
+        prefs(context).edit().putString("mode", if (value == "task") "task" else "chat").apply()
+    }
+
+    fun setSaveHistory(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("saveHistory", value).apply()
     }
 }

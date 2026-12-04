@@ -364,8 +364,11 @@ public class MainActivity extends ComponentActivity implements UiActions {
                     output.flush();
                 }
                 final String imported = destination.getName();
-                mainHandler.post(() -> Toast.makeText(MainActivity.this,
-                        "Imported " + imported, Toast.LENGTH_SHORT).show());
+                mainHandler.post(() -> {
+                    RuntimeState.INSTANCE.setImportedFileName(imported);
+                    Toast.makeText(MainActivity.this,
+                            "Imported " + imported, Toast.LENGTH_SHORT).show();
+                });
             } catch (Exception error) {
                 Log.w(TAG, "Import failed", error);
                 mainHandler.post(() -> Toast.makeText(MainActivity.this,
@@ -418,6 +421,17 @@ public class MainActivity extends ComponentActivity implements UiActions {
         if (clipboard != null && text != null) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Gemini CLI", text));
         }
+    }
+
+    @Override
+    public void shareText(String text) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(intent, "Share"));
     }
 
     @Override

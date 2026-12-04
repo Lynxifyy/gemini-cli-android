@@ -132,10 +132,15 @@ if (data.workspace) {
   }
 }
 
-const args = ['--prompt', data.prompt, '--output-format', 'stream-json'];
+const taskMode = data.mode === 'task';
+const prompt = taskMode
+  ? `You are in Task mode. Complete the request end-to-end using tools and file edits as needed. Verify the result, then summarize what you changed. Do not ask follow-up questions unless you are blocked.\n\nTask:\n${data.prompt}`
+  : data.prompt;
+const approvalMode = taskMode ? 'yolo' : data.approvalMode;
+const args = ['--prompt', prompt, '--output-format', 'stream-json'];
 if (data.model) args.push('--model', data.model);
-if (data.approvalMode && data.approvalMode !== 'default') {
-  args.push(`--approval-mode=${data.approvalMode}`);
+if (approvalMode && approvalMode !== 'default') {
+  args.push(`--approval-mode=${approvalMode}`);
 }
 if (data.sessionId) args.push('--resume', data.sessionId);
 process.argv = [process.execPath || 'node', data.bundlePath, ...args];

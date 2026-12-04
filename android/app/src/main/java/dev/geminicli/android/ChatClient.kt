@@ -13,6 +13,7 @@ class ChatClient(private val context: Context) {
     suspend fun stream(
         prompt: String,
         sessionId: String?,
+        mode: String = "chat",
         onEvent: suspend (JSONObject) -> Unit,
     ): String? {
         val port = RuntimeState.port
@@ -25,7 +26,7 @@ class ChatClient(private val context: Context) {
                 .openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 10_000
-                readTimeout = 300_000
+                readTimeout = 600_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "text/event-stream")
@@ -37,6 +38,7 @@ class ChatClient(private val context: Context) {
                 put("apiKey", SettingsStore.apiKey(context))
                 put("model", SettingsStore.model(context))
                 put("approvalMode", SettingsStore.approvalMode(context))
+                put("mode", if (mode == "task") "task" else "chat")
             }
             OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use {
                 it.write(payload.toString())

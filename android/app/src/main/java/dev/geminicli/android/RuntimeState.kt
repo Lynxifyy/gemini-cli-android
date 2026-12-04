@@ -15,6 +15,8 @@ object RuntimeState {
         private set
     var lastError by mutableStateOf<String?>(null)
         private set
+    var importedFile by mutableStateOf<String?>(null)
+        private set
 
     fun setRuntime(port: Int, token: String) {
         this.port = port
@@ -26,5 +28,13 @@ object RuntimeState {
     fun setError(message: String?) {
         lastError = message
         ready = false
+    }
+
+    fun setImportedFileName(name: String?) {
+        importedFile = name
+    }
+
+    fun clearImportedFile() {
+        importedFile = null
     }
 }

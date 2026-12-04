@@ -1,4 +1,5 @@
 package com.gemini.ui
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -14,53 +15,269 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
+import dev.geminicli.android.RuntimeState
+import dev.geminicli.android.UiActions
 
-class Turn(val q: String) { var phase by mutableIntStateOf(0); var text by mutableStateOf(""); var status by mutableStateOf("Thinking") } // 0 thinking, 1 streaming, 2 done
-val Models = listOf(Triple("Auto", "Adapts to your needs", false), Triple("Everyday help", "4 Hydrogen", true), Triple("Deeper analysis", "4 Neon", true), Triple("Code & complex work", "4 Carbon", true))
+class Turn(val q: String) {
+    var phase by mutableIntStateOf(0)
+    var text by mutableStateOf("")
+    var status by mutableStateOf("Thinking")
+}
 
-@Composable fun ModelPill(sel: Int, onSel: (Int) -> Unit) {
- val p = LocalPal.current; var open by remember { mutableStateOf(false) }
- Box {
-  Row(Modifier.clip(RoundedCornerShape(20.dp)).background(if (open) p.chip else Color.Transparent).clickable { open = true }.padding(14.dp, 10.dp), verticalAlignment = CenterVertically) {
-   Text(Models[sel].first, color = p.text, fontSize = 15.sp); Icon(if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown, null, tint = p.text) }
-  DropdownMenu(open, { open = false }, containerColor = p.input, shape = RoundedCornerShape(20.dp)) {
-   Models.forEachIndexed { i, m -> DropdownMenuItem({ Column { Text(m.first, color = p.text); Text(m.second, color = p.sub, fontSize = 14.sp) } },
-    { if (!m.third) { onSel(i); open = false } }, leadingIcon = { if (i == sel) Icon(Icons.Outlined.Check, null, tint = p.text) else if (m.third) Icon(Icons.Outlined.Lock, null, tint = p.sub) else Spacer(Modifier.size(24.dp)) }) } } } }
+data class ModelChoice(val id: String, val name: String, val description: String)
 
-@Composable fun Composer(sel: Int, onSel: (Int) -> Unit, onSend: (String) -> Unit) {
- val p = LocalPal.current; var t by remember { mutableStateOf("") }
- Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(p.input).padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = CenterVertically) {
-  IconButton({}) { Icon(Icons.Outlined.Add, null, tint = p.text) }
-  Box(Modifier.weight(1f)) { if (t.isEmpty()) Text("Ask Gemini", color = p.sub, fontSize = 18.sp)
-   BasicTextField(t, { t = it }, Modifier.fillMaxWidth(), textStyle = TextStyle(color = p.text, fontSize = 18.sp), cursorBrush = SolidColor(p.text)) }
-  ModelPill(sel, onSel)
-  IconButton({ if (t.isNotBlank()) { onSend(t); t = "" } }) { Icon(if (t.isBlank()) Icons.Outlined.Mic else Icons.Outlined.Send, null, tint = p.text) } } }
+val Models = listOf(
+    ModelChoice("auto", "Auto", "Let Gemini choose the best model"),
+    ModelChoice("gemini-3.5-flash", "Everyday help", "Gemini 3.5 Flash"),
+    ModelChoice("gemini-3.1-pro-preview", "Deeper analysis", "Gemini 3.1 Pro"),
+    ModelChoice("gemini-3.5-flash-lite", "Fast & light", "Gemini 3.5 Flash Lite"),
+    ModelChoice("gemma-4-31b-it", "Gemma 4 31B", "Open model"),
+)
 
-@Composable fun UserBox(q: String) { val p = LocalPal.current
- Row(Modifier.fillMaxWidth(), Arrangement.End) { Text(q, Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp)).background(p.bubble).padding(18.dp, 12.dp), color = p.text, fontSize = 16.sp) } }
+fun modelName(id: String): String = Models.firstOrNull { it.id == id }?.name ?: id
 
-@Composable fun GeminiBox(t: Turn) {
- val p = LocalPal.current
- Row(Modifier.fillMaxWidth()) {
-  Box(Modifier.size(40.dp), Alignment.Center) { if (t.phase < 2 && MotionOn) OrbitDots(40.dp) else GeminiStar(26.dp) }; Spacer(Modifier.width(14.dp))
-  Column(Modifier.weight(1f).padding(top = 8.dp)) {
-   if (t.phase == 0) StatusText(t.status + "…") else Text(t.text, color = p.text, fontSize = 16.sp, lineHeight = 26.sp)
-   if (t.phase == 2) Row(Modifier.padding(top = 8.dp)) { listOf(Icons.Outlined.ThumbUp, Icons.Outlined.ThumbDown, Icons.Outlined.Share, Icons.Outlined.Refresh, Icons.Outlined.MoreVert).forEach { IconButton({}) { Icon(it, null, tint = p.sub) } } } } } }
+@Composable
+fun ModelPill(model: String, onModel: (String) -> Unit) {
+    val p = LocalPal.current
+    var open by remember { mutableStateOf(false) }
+    val options = remember(model) {
+        if (Models.any { it.id == model }) Models
+        else listOf(ModelChoice(model, model, "Custom model ID")) + Models
+    }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(20.dp))
+                .background(if (open) p.chip else Color.Transparent)
+                .clickable { open = true }
+                .padding(14.dp, 10.dp),
+            verticalAlignment = CenterVertically,
+        ) {
+            Text(modelName(model), color = p.text, fontSize = 15.sp)
+            Icon(
+                if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                null,
+                tint = p.text,
+            )
+        }
+        DropdownMenu(open, { open = false }, containerColor = p.input, shape = RoundedCornerShape(20.dp)) {
+            options.forEach { choice ->
+                DropdownMenuItem(
+                    {
+                        Column {
+                            Text(choice.name, color = p.text)
+                            Text(choice.description, color = p.sub, fontSize = 14.sp)
+                        }
+                    },
+                    { onModel(choice.id); open = false },
+                    leadingIcon = {
+                        if (choice.id == model) Icon(Icons.Outlined.Check, null, tint = p.text)
+                        else Spacer(Modifier.size(24.dp))
+                    },
+                )
+            }
+        }
+    }
+}
 
-@Composable fun ChatScreen(turns: MutableList<Turn>, sel: Int, onSel: (Int) -> Unit, onSend: (String) -> Unit) {
- val p = LocalPal.current; val send = { q: String -> onSend(q); Unit }
- Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
-  if (turns.isEmpty()) Column(Modifier.widthIn(max = 760.dp).fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-   Text("Where should we start?", color = p.text, fontSize = 34.sp); Spacer(Modifier.height(32.dp)); Composer(sel, onSel, send); Spacer(Modifier.height(16.dp))
-   var mode by remember { mutableIntStateOf(0) }
-   Row { listOf("Chat", "Task").forEachIndexed { i, s -> Text(s, Modifier.clip(RoundedCornerShape(24.dp)).background(if (mode == i) p.chip else Color.Transparent).clickable { mode = i }.padding(24.dp, 16.dp), color = p.text, fontSize = 16.sp) } }
-   Spacer(Modifier.height(24.dp))
-   listOf(Icons.Outlined.Newspaper to "Send me a 5-minute morning briefing", Icons.Outlined.FitnessCenter to "Build a fitness plan that fits my week", Icons.Outlined.MenuBook to "Walk me through basic guitar chords").forEach { (ic, s) ->
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { send(s) }.padding(horizontal = 40.dp, vertical = 14.dp), verticalAlignment = CenterVertically) { Icon(ic, null, tint = p.text); Spacer(Modifier.width(16.dp)); Text(s, color = p.text, fontSize = 16.sp) } } }
-  else Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
-   val ls = rememberLazyListState(); LaunchedEffect(turns.size, turns.lastOrNull()?.text?.length) { ls.animateScrollToItem(turns.size * 2 - 1) }
-   LazyColumn(Modifier.weight(1f).padding(horizontal = 20.dp), ls, verticalArrangement = Arrangement.spacedBy(24.dp), contentPadding = PaddingValues(vertical = 24.dp)) { turns.forEach { t -> item { UserBox(t.q) }; item { GeminiBox(t) } } }
-   Box(Modifier.padding(16.dp)) { Composer(sel, onSel, send) } } } }
+@Composable
+fun ModePill(mode: String, onMode: (String) -> Unit) {
+    val p = LocalPal.current
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf("chat" to "Chat", "task" to "Task").forEach { (id, label) ->
+            Row(
+                Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (mode == id) p.chip else Color.Transparent)
+                    .clickable { onMode(id) }
+                    .padding(14.dp, 8.dp),
+                verticalAlignment = CenterVertically,
+            ) {
+                if (id == "task") {
+                    Icon(Icons.Outlined.Bolt, null, tint = if (mode == id) p.text else p.sub, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(label, color = if (mode == id) p.text else p.sub, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun Composer(
+    draft: String,
+    onDraft: (String) -> Unit,
+    model: String,
+    onModel: (String) -> Unit,
+    onSend: (String) -> Unit,
+    onImport: () -> Unit,
+    busy: Boolean,
+) {
+    val p = LocalPal.current
+    val imported = RuntimeState.importedFile
+    LaunchedEffect(imported) {
+        val file = imported
+        if (!file.isNullOrBlank()) {
+            val reference = "@$file"
+            if (!draft.contains(reference)) {
+                onDraft((draft.trimEnd() + " " + reference + " ").trimStart())
+            }
+            RuntimeState.clearImportedFile()
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(p.input)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = CenterVertically,
+    ) {
+        IconButton(onImport) { Icon(Icons.Outlined.Add, "Import a file", tint = p.text) }
+        Box(Modifier.weight(1f)) {
+            if (draft.isEmpty()) Text("Ask Gemini", color = p.sub, fontSize = 18.sp)
+            BasicTextField(
+                draft,
+                onDraft,
+                Modifier.fillMaxWidth(),
+                textStyle = TextStyle(color = p.text, fontSize = 18.sp),
+                cursorBrush = SolidColor(p.text),
+            )
+        }
+        ModelPill(model, onModel)
+        IconButton(
+            { if (draft.isNotBlank() && !busy) onSend(draft) },
+            enabled = draft.isNotBlank() && !busy,
+        ) {
+            Icon(Icons.Outlined.Send, "Send", tint = if (draft.isNotBlank() && !busy) p.text else p.sub)
+        }
+    }
+}
+
+@Composable
+fun UserBox(q: String) {
+    val p = LocalPal.current
+    Row(Modifier.fillMaxWidth(), Arrangement.End) {
+        Text(
+            q,
+            Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp))
+                .background(p.bubble).padding(18.dp, 12.dp),
+            color = p.text,
+            fontSize = 16.sp,
+        )
+    }
+}
+
+@Composable
+fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit) {
+    val p = LocalPal.current
+    Row(Modifier.fillMaxWidth()) {
+        Box(Modifier.size(40.dp), Alignment.Center) {
+            if (t.phase < 2 && MotionOn) OrbitDots(40.dp) else GeminiStar(26.dp)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f).padding(top = 8.dp)) {
+            if (t.phase == 0) StatusText(t.status + "…")
+            else Text(t.text, color = p.text, fontSize = 16.sp, lineHeight = 26.sp)
+            if (t.phase == 2) {
+                Row(Modifier.padding(top = 8.dp)) {
+                    IconButton({ actions.copyText(t.text) }) {
+                        Icon(Icons.Outlined.ContentCopy, "Copy response", tint = p.sub)
+                    }
+                    IconButton({ actions.shareText(t.text) }) {
+                        Icon(Icons.Outlined.Share, "Share response", tint = p.sub)
+                    }
+                    IconButton({ onRetry(t.q) }) {
+                        Icon(Icons.Outlined.Refresh, "Regenerate", tint = p.sub)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ChatScreen(
+    turns: MutableList<Turn>,
+    model: String,
+    onModel: (String) -> Unit,
+    mode: String,
+    onMode: (String) -> Unit,
+    draft: String,
+    onDraft: (String) -> Unit,
+    onSend: (String) -> Unit,
+    onImport: () -> Unit,
+    onRetry: (String) -> Unit,
+    busy: Boolean,
+    actions: UiActions,
+) {
+    val p = LocalPal.current
+    val send = { q: String -> onSend(q); Unit }
+    Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+        if (turns.isEmpty()) {
+            Column(
+                Modifier.widthIn(max = 760.dp).fillMaxSize().padding(24.dp),
+                Arrangement.Center,
+                Alignment.CenterHorizontally,
+            ) {
+                Text("Where should we start?", color = p.text, fontSize = 34.sp)
+                Spacer(Modifier.height(24.dp))
+                Row(Modifier.fillMaxWidth(), Arrangement.Center) { ModePill(mode, onMode) }
+                if (mode == "task") {
+                    Text(
+                        "Task mode can edit files and run tools in the workspace.",
+                        color = p.sub,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Composer(draft, onDraft, model, onModel, send, onImport, busy)
+                Spacer(Modifier.height(24.dp))
+                listOf(
+                    Icons.Outlined.Newspaper to "Send me a 5-minute morning briefing",
+                    Icons.Outlined.FitnessCenter to "Build a fitness plan that fits my week",
+                    Icons.Outlined.MenuBook to "Walk me through basic guitar chords",
+                ).forEach { (ic, s) ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { send(s) }
+                            .padding(horizontal = 40.dp, vertical = 14.dp),
+                        verticalAlignment = CenterVertically,
+                    ) {
+                        Icon(ic, null, tint = p.text)
+                        Spacer(Modifier.width(16.dp))
+                        Text(s, color = p.text, fontSize = 16.sp)
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+                val ls = rememberLazyListState()
+                LaunchedEffect(turns.size, turns.lastOrNull()?.text?.length) {
+                    ls.animateScrollToItem(turns.size * 2 - 1)
+                }
+                LazyColumn(
+                    Modifier.weight(1f).padding(horizontal = 20.dp),
+                    ls,
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    contentPadding = PaddingValues(vertical = 24.dp),
+                ) {
+                    turns.forEach { t ->
+                        item { UserBox(t.q) }
+                        item { GeminiBox(t, actions, onRetry) }
+                    }
+                }
+                Column(Modifier.padding(16.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.Start) { ModePill(mode, onMode) }
+                    if (mode == "task") {
+                        Text(
+                            "Task mode can edit files and run tools in the workspace.",
+                            color = p.sub,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Composer(draft, onDraft, model, onModel, send, onImport, busy)
+                }
+            }
+        }
+    }
+}

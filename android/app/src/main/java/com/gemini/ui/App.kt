@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
+import dev.geminicli.android.ChatStore
 import dev.geminicli.android.RuntimeState
+import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.UiActions
 import kotlinx.coroutines.launch
@@ -30,20 +32,7 @@ fun Avatar() = Box(
     Modifier.size(32.dp).clip(CircleShape)
         .background(Brush.linearGradient(listOf(GBlue, GPurple, GRed))),
     Alignment.Center,
-) { Text("D", color = Color.White) }
-
-@Composable
-fun UpgradePill() {
-    val p = LocalPal.current
-    Row(
-        Modifier.clip(RoundedCornerShape(24.dp)).background(p.upgrade)
-            .clickable { }.padding(18.dp, 12.dp),
-        verticalAlignment = CenterVertically,
-    ) {
-        GeminiStar(18.dp); Spacer(Modifier.width(8.dp))
-        Text("Upgrade", color = p.onUpgrade, fontSize = 16.sp)
-    }
-}
+) { Text("G", color = Color.White) }
 
 @Composable
 fun RailBtn(i: ImageVector, sel: Boolean, click: () -> Unit) {
@@ -59,6 +48,7 @@ fun RailBtn(i: ImageVector, sel: Boolean, click: () -> Unit) {
 @Composable
 private fun AppMenu(
     turns: List<Turn>,
+    onNewChat: () -> Unit,
     onClear: () -> Unit,
     onSettings: () -> Unit,
     actions: UiActions,
@@ -75,6 +65,11 @@ private fun AppMenu(
             containerColor = p.input,
             shape = RoundedCornerShape(20.dp),
         ) {
+            DropdownMenuItem(
+                { Text("New chat") },
+                { onNewChat(); open = false },
+                leadingIcon = { Icon(Icons.Outlined.AddComment, null) },
+            )
             DropdownMenuItem(
                 { Text("Copy last response") },
                 { actions.copyText(turns.lastOrNull()?.text.orEmpty()); open = false },
@@ -118,7 +113,7 @@ fun GeminiApp(actions: UiActions) {
         return
     }
 
-    var mode by remember { mutableIntStateOf(SettingsStore.themeMode(context)) }
+    var mode by remember { mutableStateOf(SettingsStore.themeMode(context)) }
     var anim by remember { mutableStateOf(SettingsStore.motion(context)) }
     SideEffect { MotionOn = anim }
     val dark = when (mode) {
@@ -131,9 +126,71 @@ fun GeminiApp(actions: UiActions) {
         val p = LocalPal.current
         var route by remember { mutableStateOf("chat") }
         val turns = remember { mutableStateListOf<Turn>() }
-        var sel by remember { mutableIntStateOf(0) }
+        var draft by remember { mutableStateOf("") }
+        var modelId by remember { mutableStateOf(SettingsStore.model(context)) }
+        var chatMode by remember { mutableStateOf(SettingsStore.mode(context)) }
+        var history by remember { mutableStateOf(ChatStore.load(context)) }
+        var saveHistory by remember { mutableStateOf(SettingsStore.saveHistory(context)) }
         val scope = rememberCoroutineScope()
         val chat = remember { ChatController(context, scope) }
+
+        fun refreshHistory() {
+            history = ChatStore.load(context)
+        }
+
+        fun newChat() {
+            chat.newChat(turns)
+            turns.clear()
+            draft = ""
+            refreshHistory()
+        }
+
+        fun openChat(saved: SavedChat) {
+            chat.open(saved, turns)
+            modelId = saved.model
+            chatMode = saved.mode
+            SettingsStore.setModel(context, saved.model)
+            SettingsStore.setMode(context, saved.mode)
+            draft = ""
+            route = "chat"
+        }
+
+        fun deleteChat(saved: SavedChat) {
+            if (chat.currentId() == saved.id) chat.deleteCurrent(turns)
+            else ChatStore.delete(context, saved.id)
+            refreshHistory()
+        }
+
+        fun clearChats() {
+            ChatStore.clear(context)
+            chat.newChat(emptyList())
+            turns.clear()
+            draft = ""
+            refreshHistory()
+        }
+
+        fun usePrompt(prompt: String) {
+            chat.newChat(turns)
+            turns.clear()
+            draft = prompt
+            route = "chat"
+            refreshHistory()
+        }
+
+        fun send(text: String) {
+            val prompt = text.trim()
+            if (prompt.isEmpty()) return
+            draft = ""
+            chat.send(prompt, turns, chatMode)
+        }
+
+        LaunchedEffect(chat.busy) {
+            if (!chat.busy) refreshHistory()
+        }
+        LaunchedEffect(route) {
+            if (route == "search" || route == "activity") refreshHistory()
+        }
+
         val dests = listOf(
             Dest("chat", "New chat", Icons.Outlined.Edit),
             Dest("search", "Search", Icons.Outlined.Search),
@@ -143,27 +200,56 @@ fun GeminiApp(actions: UiActions) {
             Dest("learning", "Learning", Icons.Outlined.School),
         )
         fun nav(d: String) {
-            if (d == "chat") {
-                turns.clear()
-                chat.reset()
-            }
+            if (d == "chat") newChat()
             route = d
         }
         val backToSettings: () -> Unit = { route = "settings" }
         val settingsRoutes = remember {
-            setOf("appearance", "model", "apiKey", "approval", "privacy", "extensions", "about")
+            setOf(
+                "appearance", "model", "apiKey", "approval", "privacy",
+                "workspace", "backend", "about",
+            )
         }
         BackHandler(enabled = route != "chat") {
             route = if (route in settingsRoutes) "settings" else "chat"
         }
         val content: @Composable () -> Unit = {
             when (route) {
-                "chat" -> ChatScreen(turns, sel, { sel = it }) { chat.send(it, turns) }
-                "search" -> SearchScreen { route = "chat" }
-                "gems" -> GemsScreen()
-                "create" -> CreateScreen()
-                "activity" -> ActivityScreen()
-                "learning" -> LearningScreen()
+                "chat" -> ChatScreen(
+                    turns = turns,
+                    model = modelId,
+                    onModel = {
+                        modelId = it
+                        SettingsStore.setModel(context, it)
+                    },
+                    mode = chatMode,
+                    onMode = {
+                        chatMode = it
+                        SettingsStore.setMode(context, it)
+                    },
+                    draft = draft,
+                    onDraft = { draft = it },
+                    onSend = { send(it) },
+                    onImport = { actions.importFile() },
+                    onRetry = { chat.retry(it, turns, chatMode) },
+                    busy = chat.busy,
+                    actions = actions,
+                )
+                "search" -> SearchScreen(history, { openChat(it) }, { deleteChat(it) })
+                "gems" -> GemsScreen { usePrompt(it) }
+                "create" -> CreateScreen { usePrompt(it) }
+                "activity" -> ActivityScreen(
+                    history,
+                    { openChat(it) },
+                    { deleteChat(it) },
+                    { clearChats() },
+                    saveHistory,
+                    {
+                        saveHistory = it
+                        SettingsStore.setSaveHistory(context, it)
+                    },
+                )
+                "learning" -> LearningScreen { usePrompt(it) }
                 "settings" -> SettingsScreen({ route = it }, state, actions)
                 "appearance" -> AppearanceScreen(
                     mode,
@@ -175,9 +261,10 @@ fun GeminiApp(actions: UiActions) {
                 "model" -> ModelSettingsScreen(backToSettings)
                 "apiKey" -> ApiKeyScreen(backToSettings)
                 "approval" -> ApprovalScreen(backToSettings)
-                "privacy" -> PrivacyScreen(backToSettings)
-                "extensions" -> ExtensionsScreen(backToSettings)
-                else -> AboutScreen(backToSettings)
+                "privacy" -> PrivacyScreen(backToSettings, actions, { clearChats() })
+                "workspace" -> WorkspaceScreen(backToSettings, actions)
+                "backend" -> BackendScreen(backToSettings, state)
+                else -> AboutScreen(backToSettings, actions)
             }
         }
         BoxWithConstraints(
@@ -191,12 +278,13 @@ fun GeminiApp(actions: UiActions) {
                         Arrangement.spacedBy(8.dp),
                         Alignment.CenterHorizontally,
                     ) {
-                        GeminiStar(30.dp); Spacer(Modifier.height(12.dp))
+                        GeminiStar(30.dp)
+                        Spacer(Modifier.height(12.dp))
                         dests.forEach { RailBtn(it.icon, route == it.route) { nav(it.route) } }
                         Spacer(Modifier.weight(1f))
                         RailBtn(
                             Icons.Outlined.Settings,
-                            route in settingsRoutes,
+                            route in settingsRoutes || route == "settings",
                         ) { route = "settings" }
                         Avatar()
                     }
@@ -206,11 +294,12 @@ fun GeminiApp(actions: UiActions) {
                             Arrangement.End,
                             CenterVertically,
                         ) {
-                            UpgradePill(); Spacer(Modifier.width(12.dp))
-                            Icon(Icons.Outlined.ChatBubbleOutline, null, tint = p.text)
+                            Avatar()
+                            Spacer(Modifier.width(8.dp))
                             AppMenu(
                                 turns,
-                                { turns.clear(); chat.reset() },
+                                ::newChat,
+                                { chat.newChat(turns); turns.clear(); draft = ""; refreshHistory() },
                                 { route = "settings" },
                                 actions,
                             )
@@ -228,7 +317,8 @@ fun GeminiApp(actions: UiActions) {
                                 Modifier.padding(24.dp),
                                 verticalAlignment = CenterVertically,
                             ) {
-                                GeminiStar(28.dp); Spacer(Modifier.width(12.dp))
+                                GeminiStar(28.dp)
+                                Spacer(Modifier.width(12.dp))
                                 Text("Gemini", fontSize = 22.sp, color = p.text)
                             }
                             (dests + Dest("settings", "Settings", Icons.Outlined.Settings))
@@ -255,11 +345,11 @@ fun GeminiApp(actions: UiActions) {
                             }
                             Text("Gemini", fontSize = 20.sp, color = p.text)
                             Spacer(Modifier.weight(1f))
-                            UpgradePill(); Spacer(Modifier.width(8.dp))
                             Avatar()
                             AppMenu(
                                 turns,
-                                { turns.clear(); chat.reset() },
+                                ::newChat,
+                                { chat.newChat(turns); turns.clear(); draft = ""; refreshHistory() },
                                 { route = "settings" },
                                 actions,
                             )

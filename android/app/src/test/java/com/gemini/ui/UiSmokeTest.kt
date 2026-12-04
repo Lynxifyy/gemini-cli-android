@@ -1,13 +1,21 @@
 package com.gemini.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import dev.geminicli.android.ChatStore
 import dev.geminicli.android.RuntimeState
+import dev.geminicli.android.SavedChat
+import dev.geminicli.android.SavedTurn
+import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.UiActions
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -16,19 +24,72 @@ class UiSmokeTest {
     @get:Rule
     val compose = createComposeRule()
 
+    private var imported = false
+
     private val actions = object : UiActions {
-        override fun importFile() = Unit
+        override fun importFile() { imported = true }
         override fun restartApp() = Unit
         override fun exitApp() = Unit
         override fun openUrl(url: String) = Unit
         override fun copyText(text: String) = Unit
+        override fun shareText(text: String) = Unit
         override fun readClipboard(): String = ""
     }
 
-    @Test
-    fun chatHomeRenders() {
+    @Before
+    fun reset() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("gemini_settings", 0).edit().clear().commit()
+        ChatStore.clear(context)
         RuntimeState.setRuntime(1234, "test-token")
+    }
+
+    @Test
+    fun chatHomeRendersWithoutUpgrade() {
         compose.setContent { GeminiApp(actions) }
         compose.onNodeWithText("Where should we start?").assertExists()
+        compose.onNodeWithText("Upgrade").assertDoesNotExist()
+    }
+
+    @Test
+    fun modelDropdownSelectsRealModel() {
+        compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithText("Auto").performClick()
+        compose.onNodeWithText("Deeper analysis").performClick()
+        compose.onNodeWithText("Deeper analysis").assertExists()
+        assert(SettingsStore.model(RuntimeEnvironment.getApplication()) == "gemini-3.1-pro-preview")
+    }
+
+    @Test
+    fun taskModeShowsHintAndPersists() {
+        compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithText("Task").performClick()
+        compose.onNodeWithText("Task mode can edit files and run tools in the workspace.").assertExists()
+        assert(SettingsStore.mode(RuntimeEnvironment.getApplication()) == "task")
+    }
+
+    @Test
+    fun plusButtonOpensImporter() {
+        compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithContentDescription("Import a file").performClick()
+        assert(imported)
+    }
+
+    @Test
+    fun searchShowsSavedChats() {
+        val chat = SavedChat(
+            id = "1",
+            title = "Gradle fix",
+            createdAt = 1,
+            updatedAt = 1,
+            sessionId = null,
+            model = "auto",
+            mode = "chat",
+            turns = listOf(SavedTurn("fix gradle", "done", "Thinking", 2)),
+        )
+        compose.setContent {
+            GeminiTheme(true) { SearchScreen(listOf(chat), {}, {}) }
+        }
+        compose.onNodeWithText("Gradle fix").assertExists()
     }
 }

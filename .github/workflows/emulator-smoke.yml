@@ -1,0 +1,107 @@
+name: Android emulator smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'packages/**'
+      - 'esbuild.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/emulator-smoke.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'packages/**'
+      - 'esbuild.config.js'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/emulator-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "ndk;27.0.12077973" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0" "system-images;android-30;google_apis;x86_64"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Prepare Node runtime
+        run: bash android/scripts/prepare.sh
+        env:
+          ANDROID_ABI_LIST: arm64-v8a armeabi-v7a x86_64
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Run emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: yes
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell wm dismiss-keyguard || true
+            adb shell am start -W -n dev.geminicli.android.debug/dev.geminicli.android.MainActivity
+            for i in $(seq 1 24); do
+              adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+              adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+              if grep -q "Where should we start?" ui.xml; then break; fi
+              sleep 5
+            done
+            adb exec-out screencap -p > screenshot.png || true
+            adb logcat -d > logcat.txt || true
+            if ! grep -q "Where should we start?" ui.xml; then
+              echo "The Compose chat home did not render" >&2
+              cat ui.xml || true
+              exit 1
+            fi
+            if grep -q "FATAL EXCEPTION" logcat.txt; then
+              echo "FATAL EXCEPTION in logcat" >&2
+              grep -A20 "FATAL EXCEPTION" logcat.txt || true
+              exit 1
+            fi
+
+      - name: Upload smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke
+          path: |
+            ui.xml
+            screenshot.png
+            logcat.txt
+          if-no-files-found: warn

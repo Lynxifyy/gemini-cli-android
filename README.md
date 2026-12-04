@@ -31,8 +31,9 @@ Gemini Code Assist workflows on Google Cloud. Learn more in the
 
 This fork includes a native Android app that runs Gemini CLI on-device. It
 bundles Node.js 18 via
-[nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) and renders the
-terminal with [xterm.js](https://xtermjs.org/) in a WebView. See
+[nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) and uses a
+Jetpack Compose Material 3 UI. Chat and Task modes, the model picker, saved chat
+history, search, and file import are wired to the on-device CLI. See
 [android/README.md](android/README.md) for build instructions, features, and
 limitations.
 

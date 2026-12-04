@@ -3,11 +3,9 @@
 /**
  * Gemini CLI for Android - Node bootstrap.
  *
- * Runs the bundled Gemini CLI inside nodejs-mobile, exposing its terminal UI
- * over a loopback HTTP/SSE endpoint that the WebView renders with xterm.js.
- *
- * The CLI expects a TTY (Ink reads stdin and writes ANSI to stdout), so this
- * file installs in-memory TTY streams before importing the bundle.
+ * Runs the bundled Gemini CLI inside nodejs-mobile and exposes a token-gated
+ * /chat SSE endpoint for the native Compose UI. Each turn runs in a worker with
+ * stream-json output; the terminal streams remain only for compatibility.
  */
 
 const fs = require('node:fs');
@@ -389,6 +387,7 @@ function handleChat(req, res) {
         typeof body.approvalMode === 'string' && body.approvalMode
           ? body.approvalMode
           : CONFIG.approvalMode;
+      const mode = body.mode === 'task' ? 'task' : 'chat';
 
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -417,6 +416,7 @@ function handleChat(req, res) {
           apiKey,
           model,
           approvalMode,
+          mode,
           workspace: CONFIG.workspace,
           geminiHome: CONFIG.geminiHome,
           home: CONFIG.home,

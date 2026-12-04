@@ -2,26 +2,26 @@
 
 A native Android app that runs the real Gemini CLI on the device. The CLI runs
 on [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) (Node.js 18),
-and the UI is an [xterm.js](https://xtermjs.org/) terminal inside a WebView. No
-desktop, server, or ADB session is needed after installation.
+and the UI is a native Jetpack Compose Material 3 app. No desktop, server, or
+ADB session is needed after installation.
 
 ## Features
 
-- Full Gemini CLI terminal with colours, cursor control, scrolling, and
-  interactive prompts.
+- Native Jetpack Compose Material 3 chat UI with streaming responses.
+- Chat and Task modes: Task mode runs the CLI with tools enabled and a
+  task-completion prompt.
+- Model picker with the real Gemini CLI models (`auto`, Gemini 3.5 Flash, Gemini
+  3.1 Pro, Gemini 3.5 Flash Lite, Gemma 4) and a custom model ID field.
+- Local saved chats with search, resume, delete, export, and a save-history
+  toggle.
+- File import through the Android document picker; imported files are placed in
+  the CLI workspace and referenced with `@filename` in the composer.
+- Copy, share, and regenerate actions on responses.
+- Settings for the API key, model, tool approval, theme, and motion. Settings
+  are saved in `SharedPreferences`.
 - On-device Node.js 18 runtime (`libnode.so`) for `arm64-v8a`, `armeabi-v7a`,
   and `x86_64`.
-- Android-native pop-up menu: New chat, Commands, Import file, Copy screen,
-  Paste, Clear screen, text size, Settings, Restart app, and Exit.
-- Extra key bar for Esc, Tab, Shift+Tab, Ctrl+C, arrows, Enter, and `/`.
-- Settings screen for the API key, model, approval mode, and terminal font size.
-  Settings are saved in `SharedPreferences` and applied on restart.
-- System back button closes the menu or settings sheet first, then sends the app
-  to the background.
-- File import through the Android document picker copies a file into the app
-  workspace so the CLI can read it with `@filename`.
-- Clipboard integration for copying terminal output and pasting text.
-- Dark, edge-to-edge UI with safe-area padding and resize-aware terminal sizing.
+- Dark, edge-to-edge UI with safe-area padding.
 
 ## How it works
 
@@ -31,16 +31,16 @@ MainActivity (Java)
   -> node::Start() in libgemini_node.so (JNI)
   -> nodejs-project/main.js
        - installs Node 18 compatibility shims
-       - creates a pseudo-TTY and runs bundle/gemini.js
-       - serves the terminal over 127.0.0.1 with HTTP + SSE
-  -> WebView loads http://127.0.0.1:<port>/?token=<random>
-       - xterm.js renders output
-       - keystrokes are POSTed to /input
+       - serves a token-gated /chat SSE endpoint on 127.0.0.1
+  -> chat-worker.js
+       - runs one headless Gemini CLI turn with stream-json output
+  -> ChatClient (Kotlin)
+       - streams events into the Compose UI
 ```
 
-The HTTP server binds to loopback only. Terminal data and control endpoints
-require a random token that is generated per launch. Static UI files are public
-on loopback so the WebView can load them.
+The HTTP server binds to loopback only. `/chat` requires a random token that is
+generated per launch. The old terminal endpoints remain for compatibility, but
+the native UI uses only `/chat`.
 
 ## Build
 
@@ -96,20 +96,21 @@ environment. Without a keystore the release build is unsigned.
 1. Open the app.
 2. Tap the menu, choose **Settings**, and paste a Gemini API key from
    [Google AI Studio](https://aistudio.google.com/apikey).
-3. Pick a model. The default is `gemini-3.5-flash-lite`. If your key uses
-   another model, enter it.
-4. Save. The app restarts and the CLI starts in the workspace directory.
+3. Pick a model. The default is `auto`, which lets the CLI choose. You can also
+   enter a custom model ID.
+4. Save. The new key and model are used for the next turn.
 
 The key is stored only on the device in the app's private `SharedPreferences`.
-It is excluded from Android backup and device transfer. The terminal server is
+It is excluded from Android backup and device transfer. The backend server is
 bound to `127.0.0.1` and protected by a per-launch token.
 
 ## Workspace
 
-The CLI starts in the app's private `files/workspace` directory. Use **Import
-file** in the menu to copy a document or source file there. The CLI can create
-and edit files in that directory. Android scoped storage prevents the app from
-reading arbitrary folders without a user grant.
+The CLI starts in the app's private `files/workspace` directory. Use the **+**
+button in the composer, **Import file** in the menu, or **Workspace files** in
+Settings to copy a document or source file there. The imported name is added to
+the prompt as `@filename`, so the CLI reads it. Android scoped storage prevents
+the app from reading arbitrary folders without a user grant.
 
 ## Limitations
 
@@ -125,12 +126,11 @@ reading arbitrary folders without a user grant.
 
 ## Troubleshooting
 
-- **"Session ended" immediately**: open the menu, choose **Settings**, confirm
-  the API key and model, then save. The terminal shows the CLI error above the
-  prompt.
+- **"Could not reach the CLI backend"**: open **Settings** and confirm the API
+  key and model, then retry. The error text in the response includes the CLI
+  message.
 - **Model not found**: the Gemini API deprecates models over time. Pick a
   current model in Settings.
-- **No keyboard**: tap the terminal or the keyboard button in the top bar.
 - **Build cannot find libnode**: run `bash android/scripts/prepare.sh` before
   Gradle, and make sure `android/app/libnode/bin/<abi>/libnode.so` exists.
 - **Gradle cannot find the SDK**: create `android/local.properties` with

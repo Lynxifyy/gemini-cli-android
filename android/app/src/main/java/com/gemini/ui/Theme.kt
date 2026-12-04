@@ -11,9 +11,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-class Pal(val bg: Color, val glow: Color, val input: Color, val chip: Color, val text: Color, val sub: Color, val bubble: Color, val upgrade: Color, val onUpgrade: Color, val accent: Color, val dark: Boolean)
-val DarkPal = Pal(Color(0xFF131314), Color(0xFF16277A), Color(0xFF1E1F20), Color(0xFF333537), Color(0xFFE3E3E3), Color(0xFFC4C7C5), Color(0xFF282A2C), Color(0xFF0842A0), Color(0xFFD3E3FD), Color(0xFFA8C7FA), true)
-val LightPal = Pal(Color(0xFFFFFFFF), Color(0xFFBFD3FF), Color(0xFFF0F4F9), Color(0xFFDDE3EA), Color(0xFF1F1F1F), Color(0xFF444746), Color(0xFFE9EEF6), Color(0xFF0B57D0), Color.White, Color(0xFF0B57D0), false)
+class Pal(val bg: Color, val glow: Color, val input: Color, val chip: Color, val text: Color, val sub: Color, val bubble: Color, val accent: Color, val dark: Boolean)
+val DarkPal = Pal(Color(0xFF131314), Color(0xFF16277A), Color(0xFF1E1F20), Color(0xFF333537), Color(0xFFE3E3E3), Color(0xFFC4C7C5), Color(0xFF282A2C), Color(0xFFA8C7FA), true)
+val LightPal = Pal(Color(0xFFFFFFFF), Color(0xFFBFD3FF), Color(0xFFF0F4F9), Color(0xFFDDE3EA), Color(0xFF1F1F1F), Color(0xFF444746), Color(0xFFE9EEF6), Color(0xFF0B57D0), false)
 val LocalPal = staticCompositionLocalOf { DarkPal }
 val GBlue = Color(0xFF4285F4); val GPurple = Color(0xFF9B72CB); val GRed = Color(0xFFD96570); val GYellow = Color(0xFFF9AB00)
 

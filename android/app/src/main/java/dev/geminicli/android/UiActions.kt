@@ -6,5 +6,6 @@ interface UiActions {
     fun exitApp()
     fun openUrl(url: String)
     fun copyText(text: String)
+    fun shareText(text: String)
     fun readClipboard(): String
 }
