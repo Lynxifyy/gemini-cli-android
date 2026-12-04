@@ -97,7 +97,7 @@ if (typeof globalThis.Intl === 'undefined') {
     const format = (value) => toDate(value).toISOString();
     this.format = format;
     this.formatToParts = (value) => [{ type: 'literal', value: format(value) }];
-    this.formatRange = (start, end) => `${format(start)} – ${format(end)}`;
+    this.formatRange = (start, end) => `${format(start)} - ${format(end)}`;
     this.resolvedOptions = () =>
       resolved(locales, {
         timeZone: 'UTC',
@@ -113,7 +113,7 @@ if (typeof globalThis.Intl === 'undefined') {
     const format = (value) => String(value);
     this.format = format;
     this.formatToParts = (value) => [{ type: 'integer', value: format(value) }];
-    this.formatRange = (start, end) => `${format(start)} – ${format(end)}`;
+    this.formatRange = (start, end) => `${format(start)} - ${format(end)}`;
     this.resolvedOptions = () =>
       resolved(locales, {
         style: (options && options.style) || 'decimal',
