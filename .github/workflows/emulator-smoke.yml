@@ -71,11 +71,32 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb wait-for-device
+            for i in $(seq 1 30); do
+              if adb shell pm list packages >/dev/null 2>&1; then break; fi
+              sleep 5
+            done
+            installed=0
+            for i in $(seq 1 5); do
+              if adb install --no-streaming -r android/app/build/outputs/apk/debug/app-debug.apk; then
+                installed=1
+                break
+              fi
+              sleep 15
+              adb wait-for-device || true
+            done
+            if [ "$installed" != "1" ]; then
+              echo "Could not install the debug APK" >&2
+              exit 1
+            fi
             adb shell wm dismiss-keyguard || true
-            adb shell am start -W -n dev.geminicli.android.debug/dev.geminicli.android.MainActivity
+            for i in $(seq 1 5); do
+              if adb shell am start -W -n dev.geminicli.android.debug/dev.geminicli.android.MainActivity; then break; fi
+              sleep 10
+            done
+            rm -f ui.xml
             for i in $(seq 1 24); do
               adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
               adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
