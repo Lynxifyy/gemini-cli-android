@@ -86,6 +86,18 @@ echo zip-smoke > zip-input.txt
 ./zip -r zip-out.zip zip-input.txt || exit 1
 ./unzip -l zip-out.zip | grep -q zip-input.txt || exit 1
 rm -f zip-input.txt zip-out.zip
+export GEMINI_CODEINTEL_ROOT="$PWD/../codeintel"
+printf 'local x = 1\nfuncton foo(a)\n  if a = 1 then\n    retrun a\n  end\n' > bad.luau
+./diagnose_code --json bad.luau > bad.json || true
+grep -q 'luau-typo' bad.json || exit 1
+grep -q 'luau-assignment-in-condition' bad.json || exit 1
+printf 'local function foo(a: number): number\n  return a + 1\nend\n' > good.luau
+./diagnose_code good.luau || exit 1
+./ast_query --mode definitions good.luau | grep -q foo || exit 1
+./gen_asset_pipeline --name smoke_icon --kind circle --out . || exit 1
+test -s smoke_icon.svg || exit 1
+test -s smoke_icon.xml || exit 1
+rm -f bad.luau good.luau bad.json smoke_icon.svg smoke_icon.xml
 ./geminix doctor
 TOOL_EOF
 adb shell run-as dev.geminicli.android.debug /system/bin/sh -s < tool-smoke.sh > tool-smoke.txt 2>&1 || {

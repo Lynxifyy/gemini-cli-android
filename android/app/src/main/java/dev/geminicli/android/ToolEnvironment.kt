@@ -27,6 +27,19 @@ object ToolEnvironment {
         "x86_64" to "x86_64",
     )
 
+    private val CODEINTEL_COMMANDS = mapOf(
+        "diagnose_code" to "diagnose",
+        "codecheck" to "diagnose",
+        "ast_query" to "ast",
+        "incremental_verify" to "verify",
+        "auto_bisect" to "bisect",
+        "fuzz_harness" to "fuzz",
+        "term_mux" to "term",
+        "render_ui_snapshot" to "snapshot",
+        "inspect_layout_hierarchy" to "hierarchy",
+        "gen_asset_pipeline" to "asset",
+    )
+
     private val BUSYBOX_APPLETS = listOf(
         "awk", "basename", "bunzip2", "bzcat", "cat", "chmod", "chown", "cmp",
         "cp", "cut", "date", "dd", "diff", "dirname", "du", "echo", "egrep",
@@ -45,6 +58,8 @@ object ToolEnvironment {
 
     fun libDir(context: Context): File = File(context.filesDir, "tools/lib")
 
+    fun codeintelDir(context: Context): File = File(context.filesDir, "tools/codeintel")
+
     fun tmpDir(context: Context): File =
         File(File(context.filesDir, "gemini"), ".gemini/tmp/workspace")
 
@@ -57,6 +72,7 @@ object ToolEnvironment {
         mkdirs(tmp)
         val abi = Build.SUPPORTED_ABIS.firstOrNull { it in ABI_ASSETS } ?: "arm64-v8a"
         installAssets(context, abi, bin, lib)
+        installCodeIntel(context)
         installWrappers(context, bin)
         setenv("PATH", "${bin.absolutePath}:/system/bin:/system/xbin:/vendor/bin:/product/bin")
         setenv("LD_LIBRARY_PATH", "${lib.absolutePath}:/system/lib64:/system/lib")
@@ -68,8 +84,10 @@ object ToolEnvironment {
         setenv("LC_ALL", "C.UTF-8")
         setenv("GEMINI_TOOLS_BIN", bin.absolutePath)
         setenv("GEMINI_TOOLS_LIB", lib.absolutePath)
+        setenv("GEMINI_CODEINTEL_ROOT", codeintelDir(context).absolutePath)
         setenv("GEMINI_TMPDIR", tmp.absolutePath)
         setenv("GEMINI_HOME", File(context.filesDir, "gemini").absolutePath)
+        setenv("GEMINI_PACKAGE", context.packageName)
         setenv("HOME", File(context.filesDir, "home").absolutePath)
     }
 
@@ -83,6 +101,9 @@ object ToolEnvironment {
         val names = listOf(
             "sh", "busybox", "unzip", "tar", "gzip", "grep", "sed", "awk", "find",
             "make", "node", "geminix", "logcat", "dumpsys", "pm", "am", "getprop",
+            "diagnose_code", "codecheck", "ast_query", "incremental_verify",
+            "auto_bisect", "fuzz_harness", "term_mux", "render_ui_snapshot",
+            "inspect_layout_hierarchy", "gen_asset_pipeline",
             "python3", "git", "cmake", "ninja", "clang",
         )
         return names.map { name ->
@@ -114,6 +135,47 @@ object ToolEnvironment {
         }
     }
 
+    private fun installCodeIntel(context: Context) {
+        val target = codeintelDir(context)
+        val marker = File(target, ".version-${BuildConfig.VERSION_CODE}")
+        if (marker.isFile && File(target, "codeintel.js").isFile) return
+        target.deleteRecursively()
+        mkdirs(target)
+        copyAssetTree(context, "$ASSET_ROOT/codeintel", target)
+        try {
+            marker.writeText("ok")
+        } catch (error: IOException) {
+            Log.w(TAG, "Could not write code-intel marker", error)
+        }
+    }
+
+    private fun installCodeIntelWrappers(bin: File) {
+        CODEINTEL_COMMANDS.forEach { (name, command) ->
+            writeScript(
+                File(bin, name),
+                """
+                #!/system/bin/sh
+                BIN="${'$'}{GEMINI_TOOLS_BIN:-${bin.absolutePath}}"
+                ROOT="${'$'}{GEMINI_CODEINTEL_ROOT:-${'$'}BIN/../codeintel}"
+                ARGS="${'$'}(mktemp)"
+                BODY="${'$'}(mktemp)"
+                INPUT=""
+                for arg in "${'$'}@"; do
+                  [ "${'$'}arg" = "--stdin" ] && INPUT="${'$'}(mktemp)"
+                done
+                [ -n "${'$'}INPUT" ] && cat > "${'$'}INPUT"
+                printf '%s\n' "${'$'}@" > "${'$'}ARGS"
+                printf "process.env.CODEINTEL_ARGS_FILE='%s'; process.env.CODEINTEL_CWD='%s'; process.env.GEMINI_CODEINTEL_ROOT='%s'; process.env.CODEINTEL_STDIN_FILE='%s';\n" "${'$'}ARGS" "${'$'}PWD" "${'$'}ROOT" "${'$'}INPUT" > "${'$'}BODY"
+                cat "${'$'}ROOT/codeintel.js" >> "${'$'}BODY"
+                "${'$'}BIN/node" "${'$'}BODY"
+                RC=${'$'}?
+                rm -f "${'$'}ARGS" "${'$'}BODY" "${'$'}INPUT"
+                exit ${'$'}RC
+                """.trimIndent() + "\n",
+            )
+        }
+    }
+
     private fun installWrappers(context: Context, bin: File) {
         val busybox = File(bin, "busybox").absolutePath
         BUSYBOX_APPLETS.forEach { applet ->
@@ -137,6 +199,11 @@ object ToolEnvironment {
               echo "node (Gemini embedded runtime)"
               exit 0
             fi
+            CHECK=0
+            if [ "${'$'}1" = "--check" ]; then
+              CHECK=1
+              shift
+            fi
             if [ "${'$'}1" = "-e" ]; then
               shift
               CODE="${'$'}1"
@@ -155,7 +222,7 @@ object ToolEnvironment {
             BODY="${'$'}(mktemp)"
             printf '%s' "${'$'}CODE" > "${'$'}BODY"
             "${'$'}BIN/busybox" wget -q -O - --post-file="${'$'}BODY" \
-              "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN"
+              "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN&check=${'$'}CHECK"
             RC=${'$'}?
             rm -f "${'$'}BODY"
             exit ${'$'}RC
@@ -174,6 +241,7 @@ object ToolEnvironment {
             File(bin, "zip"),
             "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nCODE=\"\$(cat \"\$BIN/zip.js\")\"\nCODE=\"process.env.ZIP_ARGS = \\\"\$*\\\"; process.env.ZIP_CWD = \\\"\$PWD\\\"; \$CODE\"\nexec \"\$BIN/node\" -e \"\$CODE\"\n",
         )
+        installCodeIntelWrappers(bin)
         setenv("GEMINI_JSZIP", File(bin, "jszip.min.js").absolutePath)
         val geminix = File(bin, "geminix")
         try {
@@ -198,6 +266,19 @@ object ToolEnvironment {
     private fun copyAsset(context: Context, asset: String, target: File) {
         context.assets.open(asset).use { input ->
             FileOutputStream(target).use { output -> copy(input, output) }
+        }
+    }
+
+    private fun copyAssetTree(context: Context, asset: String, target: File) {
+        val children = context.assets.list(asset).orEmpty()
+        if (children.isEmpty()) {
+            mkdirs(target.parentFile ?: target)
+            copyAsset(context, asset, target)
+            return
+        }
+        mkdirs(target)
+        children.forEach { child ->
+            copyAssetTree(context, "$asset/$child", File(target, child))
         }
     }
 

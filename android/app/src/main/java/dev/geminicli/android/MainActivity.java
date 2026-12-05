@@ -25,6 +25,8 @@ import android.webkit.CookieManager;
 import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
+import androidx.compose.runtime.MutableState;
+import androidx.compose.runtime.SnapshotStateKt;
 import androidx.compose.ui.platform.ComposeView;
 
 import org.json.JSONObject;
@@ -57,6 +59,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
     private static String runtimeToken = null;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final MutableState<String> webPreviewUrl = SnapshotStateKt.mutableStateOf((String) null, SnapshotStateKt.structuralEqualityPolicy());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -105,6 +108,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             mkdirs(home);
             mkdirs(geminiHome);
             mkdirs(tmp);
+            writeAgentGuide(workspace);
 
             SharedPreferences prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String apiKey = prefs.getString("apiKey", "");
@@ -138,6 +142,17 @@ public class MainActivity extends ComponentActivity implements UiActions {
             Log.e(TAG, "Failed to start runtime", error);
             String message = error.getMessage() == null ? "Unknown error" : error.getMessage();
             runOnUiThread(() -> RuntimeState.INSTANCE.setError(message));
+        }
+    }
+
+    private void writeAgentGuide(File workspace) {
+        File guide = new File(workspace, "GEMINI.md");
+        if (guide.isFile()) return;
+        try (FileOutputStream out = new FileOutputStream(guide)) {
+            out.write(readAssetText(getAssets(), "tools/agent-guide.md")
+                    .getBytes(StandardCharsets.UTF_8));
+        } catch (IOException error) {
+            Log.w(TAG, "Could not write GEMINI.md", error);
         }
     }
 
@@ -491,6 +506,29 @@ public class MainActivity extends ComponentActivity implements UiActions {
         cookies.removeAllCookies(null);
         cookies.flush();
         Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public String getWebPreviewUrl() {
+        return webPreviewUrl.getValue();
+    }
+
+    @Override
+    public void webPreview(String url) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        String lower = url.toLowerCase();
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            webPreviewUrl.setValue(url);
+        } else {
+            openExternal(url);
+        }
+    }
+
+    @Override
+    public void closeWebPreview() {
+        webPreviewUrl.setValue(null);
     }
 
     @Override

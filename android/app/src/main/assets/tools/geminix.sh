@@ -43,7 +43,7 @@ doctor() {
     echo "tmp: NOT WRITABLE ($TMPDIR)"
   fi
   echo "PATH=$PATH"
-  for cmd in sh busybox unzip zip tar gzip grep sed awk find make node python3 git cmake ninja clang logcat dumpsys pm am getprop; do
+  for cmd in sh busybox unzip zip tar gzip grep sed awk find make node python3 git cmake ninja clang logcat dumpsys pm am getprop diagnose_code ast_query incremental_verify auto_bisect fuzz_harness term_mux render_ui_snapshot inspect_layout_hierarchy gen_asset_pipeline; do
     found="$(command -v "$cmd" 2>/dev/null || true)"
     if [ -n "$found" ]; then
       echo "ok      $cmd -> $found"
@@ -63,14 +63,14 @@ case "$1" in
     ;;
   mem)
     shift
-    pkg="${1:-dev.geminicli.android}"
+    pkg="${1:-${GEMINI_PACKAGE:-dev.geminicli.android}}"
     dumpsys meminfo "$pkg" 2>&1 | head -120
     ;;
   battery) dumpsys battery 2>&1 | head -80 ;;
   activity) dumpsys activity activities 2>&1 | head -160 ;;
   gfx)
     shift
-    pkg="${1:-dev.geminicli.android}"
+    pkg="${1:-${GEMINI_PACKAGE:-dev.geminicli.android}}"
     dumpsys gfxinfo "$pkg" 2>&1 | head -120
     ;;
   apk)

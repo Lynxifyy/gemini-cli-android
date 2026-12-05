@@ -412,6 +412,7 @@ function handleChat(req, res) {
       res.write(': connected\n\n');
 
       let finished = false;
+      let sawResult = false;
       let outBuffer = '';
       let errBuffer = '';
       const ping = setInterval(() => {
@@ -466,6 +467,7 @@ function handleChat(req, res) {
           return;
         }
         if (event && typeof event.type === 'string') {
+          if (event.type === 'result') sawResult = true;
           sendSse(res, event.type, event);
           if (event.type === 'result') setTimeout(() => finish(0), 100);
         } else {
@@ -498,7 +500,15 @@ function handleChat(req, res) {
         });
         finish(1);
       });
-      worker.on('exit', (code) => finish(code));
+      worker.on('exit', (code) => {
+        if (!finished && !sawResult && code !== 0) {
+          const detail = errBuffer.trim().split(/\r?\n/).slice(-8).join('\n');
+          sendSse(res, 'error', {
+            message: `The CLI exited with code ${code}.${detail ? `\n${detail}` : ''}`,
+          });
+        }
+        finish(code);
+      });
       res.on('close', () => {
         if (!finished) {
           finished = true;
@@ -653,10 +663,14 @@ const server = http.createServer(async (req, res) => {
             argv: ['node'],
             cwd: () => process.cwd(),
             platform: process.platform,
+            arch: process.arch,
             version: process.version,
+            exitCode: 0,
             exit: () => {},
+            kill: process.kill.bind(process),
           },
           Buffer,
+          WebAssembly,
           setTimeout,
           clearTimeout,
           setInterval,
@@ -672,18 +686,22 @@ const server = http.createServer(async (req, res) => {
         };
         sandbox.globalThis = sandbox;
         try {
-          let result = vm.runInNewContext(code, sandbox, {
-            filename: 'gemini-node-eval.js',
-            timeout: 30000,
-          });
-          if (result && typeof result.then === 'function') {
-            result = await result;
+          if (url.searchParams.get('check') === '1') {
+            new vm.Script(code, { filename: 'gemini-node-check.js' });
+          } else {
+            let result = vm.runInNewContext(code, sandbox, {
+              filename: 'gemini-node-eval.js',
+              timeout: 30000,
+            });
+            if (result && typeof result.then === 'function') {
+              result = await result;
+            }
+            if (result !== undefined) capture(result);
           }
-          if (result !== undefined) capture(result);
         } catch (error) {
           failure = error && error.stack ? error.stack : String(error);
         }
-        res.writeHead(failure ? 500 : 200, {
+        res.writeHead(failure || sandbox.process.exitCode ? 500 : 200, {
           'content-type': 'text/plain; charset=utf-8',
           'cache-control': 'no-store',
         });

@@ -19,11 +19,14 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.UiActions
+import kotlinx.coroutines.delay
 
 class Turn(val q: String) {
     var phase by mutableIntStateOf(0)
     var text by mutableStateOf("")
     var status by mutableStateOf("Thinking")
+    var statusDetail by mutableStateOf("")
+    var statusStartedAt by mutableLongStateOf(System.currentTimeMillis())
 }
 
 data class ModelChoice(val id: String, val name: String, val description: String)
@@ -166,6 +169,30 @@ fun UserBox(q: String) {
 }
 
 @Composable
+fun LiveStatus(t: Turn) {
+    val p = LocalPal.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(t.statusStartedAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val seconds = ((now - t.statusStartedAt) / 1000).coerceAtLeast(0)
+    val elapsed = if (seconds >= 2) " · ${seconds}s" else ""
+    StatusText(t.status + elapsed + "…")
+    if (t.statusDetail.isNotBlank()) {
+        Text(
+            t.statusDetail,
+            color = p.sub,
+            fontSize = 12.sp,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+}
+
+@Composable
 fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit) {
     val p = LocalPal.current
     Row(Modifier.fillMaxWidth()) {
@@ -174,8 +201,15 @@ fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(top = 8.dp)) {
-            if (t.phase == 0) StatusText(t.status + "…")
-            else MarkdownText(t.text, color = p.text)
+            if (t.phase < 2) {
+                LiveStatus(t)
+                if (t.text.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    MarkdownText(t.text, color = p.text, onLink = actions::webPreview)
+                }
+            } else {
+                MarkdownText(t.text, color = p.text, onLink = actions::webPreview)
+            }
             if (t.phase == 2) {
                 Row(Modifier.padding(top = 8.dp)) {
                     IconButton({ actions.copyText(t.text) }) {

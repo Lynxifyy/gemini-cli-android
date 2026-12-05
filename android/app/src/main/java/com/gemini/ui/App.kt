@@ -442,6 +442,7 @@ fun GeminiApp(actions: UiActions) {
                     }
                 }
             }
+            actions.webPreviewUrl?.let { WebPreviewDialog(it, actions) }
         }
     }
 }

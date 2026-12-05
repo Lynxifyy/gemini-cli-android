@@ -53,23 +53,27 @@ class ChatClient(private val context: Context) {
             var nextSession = sessionId
             BufferedReader(InputStreamReader(connection.inputStream, Charsets.UTF_8)).use { reader ->
                 val data = StringBuilder()
+                suspend fun dispatch() {
+                    if (data.isEmpty()) return
+                    val event = runCatching { JSONObject(data.toString()) }.getOrNull()
+                    if (event != null) {
+                        if (event.optString("type") == "init") {
+                            val id = event.optString("session_id")
+                            if (id.isNotBlank()) nextSession = id
+                        }
+                        onEvent(event)
+                    }
+                    data.setLength(0)
+                }
                 while (true) {
-                    val line = reader.readLine() ?: break
+                    val line = reader.readLine()
+                    if (line == null) {
+                        dispatch()
+                        break
+                    }
                     when {
                         line.startsWith("data:") -> data.append(line.substringAfter(':').trim())
-                        line.isEmpty() -> {
-                            if (data.isNotEmpty()) {
-                                val event = runCatching { JSONObject(data.toString()) }.getOrNull()
-                                if (event != null) {
-                                    if (event.optString("type") == "init") {
-                                        val id = event.optString("session_id")
-                                        if (id.isNotBlank()) nextSession = id
-                                    }
-                                    onEvent(event)
-                                }
-                                data.setLength(0)
-                            }
-                        }
+                        line.isEmpty() -> dispatch()
                     }
                 }
             }

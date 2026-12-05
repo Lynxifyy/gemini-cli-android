@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -165,8 +166,9 @@ internal fun markdownInline(
     color: Color = Color.Unspecified,
     linkColor: Color = color,
     inlineCodeBackground: Color = Color(0x22888888),
+    onLink: ((String) -> Unit)? = null,
 ): AnnotatedString = buildAnnotatedString {
-    appendInline(this, text, SpanStyle(color = color), linkColor, inlineCodeBackground)
+    appendInline(this, text, SpanStyle(color = color), linkColor, inlineCodeBackground, onLink)
 }
 
 private fun appendInline(
@@ -175,6 +177,7 @@ private fun appendInline(
     style: SpanStyle,
     linkColor: Color,
     inlineCodeBackground: Color,
+    onLink: ((String) -> Unit)? = null,
 ) {
     var index = 0
     while (index < text.length) {
@@ -215,6 +218,7 @@ private fun appendInline(
                     style.merge(SpanStyle(fontWeight = FontWeight.Bold)),
                     linkColor,
                     inlineCodeBackground,
+                    onLink,
                 )
                 index = end + 2
                 continue
@@ -234,6 +238,7 @@ private fun appendInline(
                     style.merge(SpanStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)),
                     linkColor,
                     inlineCodeBackground,
+                    onLink,
                 )
                 index = end + 1
                 continue
@@ -248,6 +253,7 @@ private fun appendInline(
                     style.merge(SpanStyle(textDecoration = TextDecoration.LineThrough)),
                     linkColor,
                     inlineCodeBackground,
+                    onLink,
                 )
                 index = end + 2
                 continue
@@ -260,7 +266,12 @@ private fun appendInline(
                 if (urlEnd > labelEnd) {
                     val label = text.substring(index + 1, labelEnd)
                     val url = text.substring(labelEnd + 2, urlEnd).trim()
-                    builder.withLink(LinkAnnotation.Url(url)) {
+                    val listener = onLink?.let { handler ->
+                        object : LinkInteractionListener {
+                            override fun onClick(link: LinkAnnotation) = handler(url)
+                        }
+                    }
+                    builder.withLink(LinkAnnotation.Url(url, linkInteractionListener = listener)) {
                         pushStyle(
                             style.merge(
                                 SpanStyle(
@@ -289,20 +300,23 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     fontSize: TextUnit = 16.sp,
     lineHeight: TextUnit = 26.sp,
+    onLink: ((String) -> Unit)? = null,
 ) {
     val palette = LocalPal.current
     val blocks = remember(markdown) { parseMarkdown(markdown) }
+    fun inlineMd(text: String, textColor: Color) =
+        markdownInline(text, textColor, palette.accent, palette.input, onLink)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocks.forEach { block ->
             when (block) {
                 is MarkdownBlock.Paragraph -> Text(
-                    markdownInline(block.text, color, palette.accent, palette.input),
+                    inlineMd(block.text, color),
                     color = color,
                     fontSize = fontSize,
                     lineHeight = lineHeight,
                 )
                 is MarkdownBlock.Heading -> Text(
-                    markdownInline(block.text, color, palette.accent, palette.input),
+                    inlineMd(block.text, color),
                     color = color,
                     fontSize = when (block.level) {
                         1 -> 26.sp
@@ -338,7 +352,7 @@ fun MarkdownText(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        markdownInline(block.text, palette.sub, palette.accent, palette.input),
+                        inlineMd(block.text, palette.sub),
                         color = palette.sub,
                         fontSize = fontSize,
                         lineHeight = lineHeight,
@@ -349,7 +363,7 @@ fun MarkdownText(
                         Text("•", color = palette.sub, fontSize = fontSize)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            markdownInline(item, color, palette.accent, palette.input),
+                            inlineMd(item, color),
                             color = color,
                             fontSize = fontSize,
                             lineHeight = lineHeight,
@@ -361,7 +375,7 @@ fun MarkdownText(
                         Text("${number + 1}.", color = palette.sub, fontSize = fontSize)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            markdownInline(item, color, palette.accent, palette.input),
+                            inlineMd(item, color),
                             color = color,
                             fontSize = fontSize,
                             lineHeight = lineHeight,
@@ -372,7 +386,7 @@ fun MarkdownText(
                     Row(Modifier.fillMaxWidth()) {
                         block.header.forEach { cell ->
                             Text(
-                                markdownInline(cell, color, palette.accent, palette.input),
+                                inlineMd(cell, color),
                                 Modifier.weight(1f).padding(6.dp),
                                 color = color,
                                 fontSize = 13.sp,
@@ -385,7 +399,7 @@ fun MarkdownText(
                         Row(Modifier.fillMaxWidth()) {
                             row.forEach { cell ->
                                 Text(
-                                    markdownInline(cell, color, palette.accent, palette.input),
+                                    inlineMd(cell, color),
                                     Modifier.weight(1f).padding(6.dp),
                                     color = color,
                                     fontSize = 13.sp,

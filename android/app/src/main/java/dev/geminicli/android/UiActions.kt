@@ -1,6 +1,11 @@
 package dev.geminicli.android
 
 interface UiActions {
+    val webPreviewUrl: String? get() = null
+    fun webPreview(url: String) {
+        openUrl(url)
+    }
+    fun closeWebPreview() = Unit
     fun importFile()
     fun restartApp()
     fun exitApp()

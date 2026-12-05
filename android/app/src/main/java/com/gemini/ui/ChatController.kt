@@ -11,6 +11,7 @@ import dev.geminicli.android.SavedTurn
 import dev.geminicli.android.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -22,6 +23,7 @@ class ChatController(
     private var sessionId: String? = null
     private var chatId: String? = null
     private var createdAt: Long = 0L
+    private var statusToken: Int = 0
 
     var busy by mutableStateOf(false)
         private set
@@ -45,6 +47,7 @@ class ChatController(
             turns.add(Turn(saved.prompt).apply {
                 text = saved.answer
                 status = saved.status.ifBlank { "Thinking" }
+                statusStartedAt = System.currentTimeMillis()
                 phase = if (saved.phase == 0) 2 else saved.phase
             })
         }
@@ -132,21 +135,37 @@ class ChatController(
                     if (content.isNotEmpty()) {
                         turn.text += content
                         if (turn.phase == 0) turn.phase = 1
+                        if (turn.status != "Writing") {
+                            setStatus(turn, "Writing", "")
+                        }
                     }
                 }
             }
             "tool_use" -> {
                 val name = event.optString("tool_name")
-                if (name.isNotBlank()) turn.status = "Using $name"
+                if (name.isNotBlank()) {
+                    val params = event.optJSONObject("parameters")
+                    setStatus(turn, toolStatus(name), toolDetail(name, params))
+                }
             }
-            "tool_result" -> turn.status = "Thinking"
+            "tool_result" -> {
+                setStatus(turn, "Processing result", "", holdMs = 1200)
+            }
             "error" -> {
                 val message = event.optString("message")
                 if (message.isNotBlank()) {
                     if (turn.text.isNotBlank()) turn.text += "\n"
                     turn.text += message
                 }
+                setStatus(turn, "Stopped", "", holdMs = 0)
                 turn.phase = 2
+            }
+            "done" -> {
+                if (turn.phase != 2 && turn.text.isBlank()) {
+                    turn.text = "The CLI finished without a response."
+                    setStatus(turn, "Stopped", "", holdMs = 0)
+                    turn.phase = 2
+                }
             }
             "result" -> {
                 if (event.optString("status") == "error") {
@@ -156,8 +175,59 @@ class ChatController(
                         turn.text += message
                     }
                 }
+                setStatus(turn, "Done", "")
                 turn.phase = 2
             }
         }
+    }
+
+    private fun setStatus(turn: Turn, label: String, detail: String, holdMs: Long = 0L) {
+        statusToken++
+        val token = statusToken
+        turn.status = label
+        turn.statusDetail = detail
+        turn.statusStartedAt = System.currentTimeMillis()
+        if (holdMs > 0L) {
+            scope.launch {
+                delay(holdMs)
+                if (token != statusToken || turn.phase >= 2) return@launch
+                val next = if (turn.text.isBlank()) "Thinking" else "Writing"
+                turn.status = next
+                turn.statusDetail = ""
+                turn.statusStartedAt = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private fun toolStatus(name: String): String {
+        val normalized = name.lowercase()
+        return when {
+            normalized.contains("shell") || normalized.contains("command") -> "Running a command"
+            normalized.contains("read_file") || normalized.contains("read_many") -> "Reading files"
+            normalized.contains("grep") || normalized.contains("ripgrep") -> "Searching code"
+            normalized.contains("glob") -> "Finding files"
+            normalized.contains("edit") || normalized.contains("write") -> "Editing code"
+            normalized.contains("web_search") -> "Searching the web"
+            normalized.contains("web_fetch") -> "Fetching a page"
+            normalized.contains("ask_user") -> "Waiting for your answer"
+            normalized.contains("agent") -> "Delegating to a subagent"
+            normalized.contains("activate_skill") -> "Loading a skill"
+            normalized.contains("todo") -> "Updating the plan"
+            normalized.contains("plan_mode") -> "Switching mode"
+            normalized.contains("complete_task") -> "Finishing"
+            else -> "Using ${name.replace('_', ' ')}"
+        }
+    }
+
+    private fun toolDetail(name: String, params: JSONObject?): String {
+        val key = when {
+            name.contains("shell", true) || name.contains("command", true) -> "command"
+            name.contains("read", true) || name.contains("edit", true) || name.contains("write", true) -> "file_path"
+            name.contains("grep", true) || name.contains("glob", true) -> "pattern"
+            name.contains("web_search", true) -> "query"
+            else -> ""
+        }
+        val value = if (key.isNotEmpty()) params?.optString(key).orEmpty() else ""
+        return value.replace('\n', ' ').take(140)
     }
 }

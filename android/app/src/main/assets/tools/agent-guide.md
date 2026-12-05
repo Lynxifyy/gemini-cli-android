@@ -1,0 +1,69 @@
+# Gemini coding toolbelt
+
+This workspace runs inside Gemini CLI for Android. These commands are on `PATH` and are built for the phone runtime. Prefer them over ad-hoc text grepping.
+
+## Before you finish a code change
+
+```sh
+diagnose_code path/to/file-or-directory
+```
+
+`diagnose_code` parses Luau, TypeScript/JavaScript/TSX, Python and C/C++ with Tree-sitter, reports syntax errors with line and column, and adds Luau/Kotlin typo and structure checks. Add `--deep` to also use any installed compiler (`python3`, `node --check`, `clang++`, `kotlinc`). Add `--json` for machine-readable output. Use `--stdin --language luau` for a snippet.
+
+## Understand a codebase without reading every file
+
+```sh
+ast_query --mode definitions src/
+ast_query --mode symbol --query PlayerController src/
+ast_query --mode calls src/
+ast_query --mode node --query function_declaration src/
+ast_query --mode query --query '(function_declaration name: (identifier) @name)' src/
+```
+
+`ast_query` uses Tree-sitter for Luau, TypeScript/TSX, Python and C/C++, with a lexical fallback for Kotlin. It returns file, line, column, kind, name and the matching source snippet.
+
+## Verify, debug and fuzz
+
+```sh
+incremental_verify -- npm test
+incremental_verify --timeout 300000 -- ./gradlew test
+auto_bisect --good <good-rev> --bad <bad-rev> -- npm test
+fuzz_harness --iterations 50 --command 'node test.js "$FUZZ_INPUT"'
+```
+
+`incremental_verify` runs one command in the workspace and returns stdout, stderr, exit status and duration. `auto_bisect` uses `git bisect run` when git is available. `fuzz_harness` runs the command repeatedly with deterministic `FUZZ_INPUT` and `FUZZ_SEED` values and reports the first failing cases.
+
+## Long-running processes
+
+```sh
+term_mux start --name emulator --command 'adb logcat'
+term_mux list
+term_mux read --name emulator --lines 200
+term_mux kill --name emulator
+```
+
+Sessions write to a log file under `$GEMINI_HOME/.geminix`, so they do not block the agent loop.
+
+## See and inspect the Android UI
+
+```sh
+render_ui_snapshot --file /data/data/<pkg>/files/snapshot.png
+inspect_layout_hierarchy --json
+```
+
+`render_ui_snapshot` uses `adb exec-out screencap` when adb is available and `screencap` on the device. `inspect_layout_hierarchy` parses `uiautomator dump` into text, resource id, class, bounds, clickable state and content description. If the app sandbox cannot access those system services, report the exact permission error instead of inventing a hierarchy.
+
+## Generate production-ready vector assets
+
+```sh
+gen_asset_pipeline --name app_icon --kind star --primary '#4285F4' --out app/src/main/res/drawable
+```
+
+This writes both an SVG and an Android `<vector>` drawable. Kinds: `circle`, `rounded`, `star`, `bolt`, `wave`, `grid`.
+
+## Rules
+
+- Run `diagnose_code` on every file you create or edit before saying it is done.
+- Use `ast_query` to confirm symbols and call sites instead of guessing.
+- Treat non-zero exits and `error`/`warning` lines as real findings; fix them or explain why they are false positives.
+- `python3`, `git`, `cmake`, `ninja` and `clang` are only available if `geminix doctor` says so. Do not pretend they ran.
