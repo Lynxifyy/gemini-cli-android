@@ -368,9 +368,7 @@ fun MarkdownText(
                         )
                     }
                 }
-                is MarkdownBlock.Table -> Column(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                ) {
+                is MarkdownBlock.Table -> Column(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth()) {
                         block.header.forEach { cell ->
                             Text(
