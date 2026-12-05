@@ -1,7 +1,9 @@
 package com.gemini.ui
 
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,6 +11,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
@@ -19,20 +25,95 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.UiActions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URL
 
 data class Dest(val route: String, val label: String, val icon: ImageVector)
 
 @Composable
-fun Avatar() = Box(
-    Modifier.size(32.dp).clip(CircleShape)
-        .background(Brush.linearGradient(listOf(GBlue, GPurple, GRed))),
-    Alignment.Center,
-) { Text("G", color = Color.White) }
+private fun RemoteProfileImage(url: String) {
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                URL(url).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+            }.getOrNull()
+        }
+    }
+    val image = bitmap
+    if (image != null) {
+        Image(image, "Profile", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    } else {
+        Text("G", color = Color.White)
+    }
+}
+
+@Composable
+fun Avatar(actions: UiActions, onAccount: () -> Unit) {
+    val p = LocalPal.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier.size(32.dp).clip(CircleShape)
+                .background(Brush.linearGradient(listOf(GBlue, GPurple, GRed)))
+                .clickable { open = true }
+                .semantics { contentDescription = "Profile" },
+            Alignment.Center,
+        ) {
+            if (ProfileStore.signedIn && ProfileStore.pictureUrl.isNotBlank()) {
+                RemoteProfileImage(ProfileStore.pictureUrl)
+            } else {
+                Text("G", color = Color.White)
+            }
+        }
+        DropdownMenu(open, { open = false }, containerColor = p.input) {
+            if (ProfileStore.signedIn) {
+                DropdownMenuItem(
+                    {
+                        Column {
+                            Text(
+                                ProfileStore.name.ifBlank { "Google account" },
+                                color = p.text,
+                            )
+                            if (ProfileStore.email.isNotBlank()) {
+                                Text(ProfileStore.email, color = p.sub, fontSize = 12.sp)
+                            }
+                        }
+                    },
+                    {},
+                    enabled = false,
+                )
+                DropdownMenuItem(
+                    { Text("Google account") },
+                    { open = false; onAccount() },
+                    leadingIcon = { Icon(Icons.Outlined.AccountCircle, null) },
+                )
+                DropdownMenuItem(
+                    { Text("Sign out") },
+                    { open = false; actions.signOut() },
+                    leadingIcon = { Icon(Icons.Outlined.Logout, null) },
+                )
+            } else {
+                DropdownMenuItem(
+                    { Text("Sign in with Google") },
+                    { open = false; actions.startGoogleSignIn() },
+                    leadingIcon = { Icon(Icons.Outlined.Login, null) },
+                )
+                DropdownMenuItem(
+                    { Text("Google account settings") },
+                    { open = false; onAccount() },
+                    leadingIcon = { Icon(Icons.Outlined.AccountCircle, null) },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun RailBtn(i: ImageVector, sel: Boolean, click: () -> Unit) {
@@ -206,7 +287,7 @@ fun GeminiApp(actions: UiActions) {
         val backToSettings: () -> Unit = { route = "settings" }
         val settingsRoutes = remember {
             setOf(
-                "appearance", "model", "apiKey", "approval", "privacy",
+                "appearance", "model", "apiKey", "account", "approval", "privacy",
                 "workspace", "backend", "about",
             )
         }
@@ -260,6 +341,7 @@ fun GeminiApp(actions: UiActions) {
                 )
                 "model" -> ModelSettingsScreen(backToSettings)
                 "apiKey" -> ApiKeyScreen(backToSettings)
+                "account" -> AccountScreen(backToSettings, actions)
                 "approval" -> ApprovalScreen(backToSettings)
                 "privacy" -> PrivacyScreen(backToSettings, actions, { clearChats() })
                 "workspace" -> WorkspaceScreen(backToSettings, actions)
@@ -286,7 +368,7 @@ fun GeminiApp(actions: UiActions) {
                             Icons.Outlined.Settings,
                             route in settingsRoutes || route == "settings",
                         ) { route = "settings" }
-                        Avatar()
+                        Avatar(actions) { route = "account" }
                     }
                     Column(Modifier.weight(1f)) {
                         Row(
@@ -294,7 +376,7 @@ fun GeminiApp(actions: UiActions) {
                             Arrangement.End,
                             CenterVertically,
                         ) {
-                            Avatar()
+                            Avatar(actions) { route = "account" }
                             Spacer(Modifier.width(8.dp))
                             AppMenu(
                                 turns,
@@ -345,7 +427,7 @@ fun GeminiApp(actions: UiActions) {
                             }
                             Text("Gemini", fontSize = 20.sp, color = p.text)
                             Spacer(Modifier.weight(1f))
-                            Avatar()
+                            Avatar(actions) { route = "account" }
                             AppMenu(
                                 turns,
                                 ::newChat,

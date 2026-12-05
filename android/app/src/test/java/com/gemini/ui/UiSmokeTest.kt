@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SavedTurn
@@ -41,6 +42,7 @@ class UiSmokeTest {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("gemini_settings", 0).edit().clear().commit()
         ChatStore.clear(context)
+        ProfileStore.clear(context)
         RuntimeState.setRuntime(1234, "test-token")
     }
 
@@ -73,6 +75,22 @@ class UiSmokeTest {
         compose.setContent { GeminiApp(actions) }
         compose.onNodeWithContentDescription("Import a file").performClick()
         assert(imported)
+    }
+
+    @Test
+    fun avatarMenuOffersGoogleSignIn() {
+        compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithContentDescription("Profile").performClick()
+        compose.onNodeWithText("Sign in with Google").assertExists()
+    }
+
+    @Test
+    fun markdownRendersFormattingWithoutMarkers() {
+        compose.setContent {
+            GeminiTheme(true) { MarkdownText("**hi** and `code`", androidx.compose.ui.graphics.Color.White) }
+        }
+        compose.onNodeWithText("hi and code").assertExists()
+        compose.onNodeWithText("**hi** and `code`").assertDoesNotExist()
     }
 
     @Test

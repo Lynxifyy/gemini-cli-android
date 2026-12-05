@@ -175,7 +175,7 @@ fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(top = 8.dp)) {
             if (t.phase == 0) StatusText(t.status + "…")
-            else Text(t.text, color = p.text, fontSize = 16.sp, lineHeight = 26.sp)
+            else MarkdownText(t.text, color = p.text)
             if (t.phase == 2) {
                 Row(Modifier.padding(top = 8.dp)) {
                     IconButton({ actions.copyText(t.text) }) {

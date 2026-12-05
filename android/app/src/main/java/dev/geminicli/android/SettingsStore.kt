@@ -28,6 +28,14 @@ object SettingsStore {
 
     fun saveHistory(context: Context): Boolean = prefs(context).getBoolean("saveHistory", true)
 
+    fun googleClientId(context: Context): String =
+        prefs(context).getString("googleClientId", BuildConfig.GOOGLE_OAUTH_CLIENT_ID)
+            ?.trim().orEmpty()
+
+    fun googleRedirectUri(context: Context): String =
+        prefs(context).getString("googleRedirectUri", BuildConfig.GOOGLE_OAUTH_REDIRECT_URI)
+            ?.trim().orEmpty()
+
     fun setApiKey(context: Context, value: String) {
         prefs(context).edit().putString("apiKey", value).apply()
     }
@@ -54,5 +62,13 @@ object SettingsStore {
 
     fun setSaveHistory(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("saveHistory", value).apply()
+    }
+
+    fun setGoogleClientId(context: Context, value: String) {
+        prefs(context).edit().putString("googleClientId", value.trim()).apply()
+    }
+
+    fun setGoogleRedirectUri(context: Context, value: String) {
+        prefs(context).edit().putString("googleRedirectUri", value.trim()).apply()
     }
 }

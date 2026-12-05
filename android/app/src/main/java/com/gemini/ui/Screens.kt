@@ -18,6 +18,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.BuildConfig
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
@@ -351,6 +352,11 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
         Head("CLI")
         Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") { go("backend") }
         Nav(Icons.Outlined.Key, "API key", if (key.isBlank()) "Not set" else "••••${key.takeLast(4)}") { go("apiKey") }
+        Nav(
+            Icons.Outlined.AccountCircle,
+            "Google account",
+            if (ProfileStore.signedIn) ProfileStore.email.ifBlank { "Signed in" } else "Not signed in",
+        ) { go("account") }
         Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
         Nav(Icons.Outlined.UploadFile, "Import file", "Add a file to the workspace") { actions.importFile() }
         Head("About")
@@ -381,6 +387,77 @@ fun ApiKeyScreen(back: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Button({ SettingsStore.setApiKey(context, value.trim()); back() }) { Text("Save") }
         }
+    }
+}
+
+@Composable
+fun AccountScreen(back: () -> Unit, actions: UiActions) {
+    val context = LocalContext.current
+    var clientId by remember { mutableStateOf(SettingsStore.googleClientId(context)) }
+    var redirect by remember { mutableStateOf(SettingsStore.googleRedirectUri(context)) }
+    Page("Google account", back) {
+        if (ProfileStore.signedIn) {
+            Text(
+                ProfileStore.name.ifBlank { "Signed in" },
+                color = LocalPal.current.text,
+                fontSize = 20.sp,
+            )
+            Text(ProfileStore.email, color = LocalPal.current.sub, fontSize = 14.sp)
+            Button(
+                {
+                    SettingsStore.setGoogleClientId(context, clientId)
+                    SettingsStore.setGoogleRedirectUri(context, redirect)
+                    actions.signOut()
+                },
+                Modifier.padding(top = 12.dp),
+            ) { Text("Sign out") }
+            Spacer(Modifier.height(20.dp))
+        } else {
+            Text(
+                "Sign in with Google to show your name and profile picture. Create an OAuth 2.0 client for an installed app, then paste its client ID and registered redirect URI here.",
+                color = LocalPal.current.sub,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        Head("OAuth client")
+        OutlinedTextField(
+            value = clientId,
+            onValueChange = { clientId = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Client ID") },
+            placeholder = { Text("123-abc.apps.googleusercontent.com") },
+            singleLine = true,
+        )
+        OutlinedTextField(
+            value = redirect,
+            onValueChange = { redirect = it },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            label = { Text("Redirect URI") },
+            placeholder = { Text("dev.geminicli.android:/oauth2redirect") },
+            singleLine = true,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = CenterVertically) {
+            TextButton({
+                SettingsStore.setGoogleClientId(context, clientId)
+                SettingsStore.setGoogleRedirectUri(context, redirect)
+            }) { Text("Save") }
+            Spacer(Modifier.weight(1f))
+            Button(
+                {
+                    SettingsStore.setGoogleClientId(context, clientId)
+                    SettingsStore.setGoogleRedirectUri(context, redirect)
+                    actions.startGoogleSignIn()
+                },
+                enabled = clientId.isNotBlank() && redirect.isNotBlank(),
+            ) { Text("Sign in with Google") }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "The redirect URI must be registered on the same OAuth client. Google may reject embedded WebView sign-in for some client types; if that happens, use a client type that permits installed-app redirects.",
+            color = LocalPal.current.sub,
+            fontSize = 12.sp,
+        )
     }
 }
 

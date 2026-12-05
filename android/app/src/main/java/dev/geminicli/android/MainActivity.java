@@ -21,6 +21,7 @@ import android.os.Process;
 import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
@@ -49,6 +50,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
     private static final String PROJECT_ASSET = "nodejs-project";
     private static final Object RUNTIME_LOCK = new Object();
     private static final int REQ_IMPORT_FILE = 42;
+    private static final int REQ_GOOGLE_SIGN_IN = 43;
 
     private static boolean nodeStarted = false;
     private static int runtimePort = 0;
@@ -63,6 +65,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.parseColor("#131314"));
         getWindow().setNavigationBarColor(Color.parseColor("#131314"));
+
+        ProfileStore.INSTANCE.load(this);
 
         ComposeView composeView = new ComposeView(this);
         setContentView(composeView);
@@ -356,6 +360,16 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 importUri(uri);
             }
         }
+        if (requestCode == REQ_GOOGLE_SIGN_IN && resultCode == RESULT_OK && data != null) {
+            String email = data.getStringExtra(GoogleAuthActivity.EXTRA_EMAIL);
+            String name = data.getStringExtra(GoogleAuthActivity.EXTRA_NAME);
+            String picture = data.getStringExtra(GoogleAuthActivity.EXTRA_PICTURE);
+            ProfileStore.INSTANCE.save(this,
+                    email == null ? "" : email,
+                    name == null ? "" : name,
+                    picture == null ? "" : picture);
+            Toast.makeText(this, "Signed in", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void importUri(Uri uri) {
@@ -447,6 +461,31 @@ public class MainActivity extends ComponentActivity implements UiActions {
     public void exitApp() {
         finishAffinity();
         Process.killProcess(Process.myPid());
+    }
+
+    @Override
+    public void startGoogleSignIn() {
+        String clientId = SettingsStore.INSTANCE.googleClientId(this);
+        if (clientId.isEmpty()) {
+            Toast.makeText(this,
+                    "Set a Google OAuth client ID in Settings > Google account",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(this, GoogleAuthActivity.class);
+        intent.putExtra(GoogleAuthActivity.EXTRA_CLIENT_ID, clientId);
+        intent.putExtra(GoogleAuthActivity.EXTRA_REDIRECT_URI,
+                SettingsStore.INSTANCE.googleRedirectUri(this));
+        startActivityForResult(intent, REQ_GOOGLE_SIGN_IN);
+    }
+
+    @Override
+    public void signOut() {
+        ProfileStore.INSTANCE.clear(this);
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.removeAllCookies(null);
+        cookies.flush();
+        Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
     }
 
     @Override

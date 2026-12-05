@@ -8,4 +8,6 @@ interface UiActions {
     fun copyText(text: String)
     fun shareText(text: String)
     fun readClipboard(): String
+    fun startGoogleSignIn() = Unit
+    fun signOut() = Unit
 }
