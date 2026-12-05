@@ -5,6 +5,9 @@ import android.content.Context
 object SettingsStore {
     const val PREFS = "gemini_settings"
     const val DEFAULT_MODEL = "auto"
+    const val DEFAULT_GOOGLE_CLIENT_ID =
+        "213882080705-l5hla3g0esh52qppcf4qnlns2mgfmv1b.apps.googleusercontent.com"
+    const val DEFAULT_GOOGLE_REDIRECT_URI = "dev.geminicli.android:/oauth2redirect"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -28,13 +31,36 @@ object SettingsStore {
 
     fun saveHistory(context: Context): Boolean = prefs(context).getBoolean("saveHistory", true)
 
-    fun googleClientId(context: Context): String =
-        prefs(context).getString("googleClientId", BuildConfig.GOOGLE_OAUTH_CLIENT_ID)
-            ?.trim().orEmpty()
+    /** The client ID override. The built-in default is never exposed here. */
+    fun googleClientIdOverride(context: Context): String =
+        prefs(context).getString("googleClientId", "")?.trim().orEmpty()
 
-    fun googleRedirectUri(context: Context): String =
-        prefs(context).getString("googleRedirectUri", BuildConfig.GOOGLE_OAUTH_REDIRECT_URI)
-            ?.trim().orEmpty()
+    fun googleClientId(context: Context): String {
+        val builtIn = DEFAULT_GOOGLE_CLIENT_ID
+        if (!developerMode(context)) return builtIn
+        return googleClientIdOverride(context).ifBlank { builtIn }
+    }
+
+    fun googleRedirectUriOverride(context: Context): String =
+        prefs(context).getString("googleRedirectUri", "")?.trim().orEmpty()
+
+    fun googleRedirectUri(context: Context): String {
+        val builtIn = DEFAULT_GOOGLE_REDIRECT_URI
+        if (!developerMode(context)) return builtIn
+        return googleRedirectUriOverride(context).ifBlank { builtIn }
+    }
+
+    fun developerMode(context: Context): Boolean =
+        prefs(context).getBoolean("developerMode", false)
+
+    fun setupComplete(context: Context): Boolean =
+        prefs(context).getBoolean("setupComplete", false)
+
+    fun githubClientId(context: Context): String =
+        BuildConfig.GITHUB_OAUTH_CLIENT_ID.trim()
+
+    fun activeWorkspace(context: Context): String =
+        prefs(context).getString("activeWorkspace", "").orEmpty()
 
     fun setApiKey(context: Context, value: String) {
         prefs(context).edit().putString("apiKey", value).apply()
@@ -70,5 +96,17 @@ object SettingsStore {
 
     fun setGoogleRedirectUri(context: Context, value: String) {
         prefs(context).edit().putString("googleRedirectUri", value.trim()).apply()
+    }
+
+    fun setDeveloperMode(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("developerMode", value).apply()
+    }
+
+    fun setSetupComplete(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("setupComplete", value).apply()
+    }
+
+    fun setActiveWorkspace(context: Context, value: String) {
+        prefs(context).edit().putString("activeWorkspace", value).apply()
     }
 }

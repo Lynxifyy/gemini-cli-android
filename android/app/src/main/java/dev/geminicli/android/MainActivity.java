@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
 import android.database.Cursor;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -53,6 +54,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
     private static final Object RUNTIME_LOCK = new Object();
     private static final int REQ_IMPORT_FILE = 42;
     private static final int REQ_GOOGLE_SIGN_IN = 43;
+    private static final int REQ_GITHUB_SIGN_IN = 44;
+    private static final int REQ_SAVE_FILE = 45;
 
     private static boolean nodeStarted = false;
     private static int runtimePort = 0;
@@ -60,6 +63,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MutableState<String> webPreviewUrl = SnapshotStateKt.mutableStateOf((String) null, SnapshotStateKt.structuralEqualityPolicy());
+    private String pendingSavePath = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -70,6 +74,17 @@ public class MainActivity extends ComponentActivity implements UiActions {
         getWindow().setNavigationBarColor(Color.parseColor("#131314"));
 
         ProfileStore.INSTANCE.load(this);
+        GithubStore.INSTANCE.load(this);
+        if (GoogleSessionStore.INSTANCE.isSignedIn(this)) {
+            new Thread(() -> {
+                try {
+                    ChatBackup.INSTANCE.restoreCount(this);
+                    ChatBackup.INSTANCE.backupNow(this);
+                } catch (Exception ignored) {
+                    // retry on the next chat save or app launch
+                }
+            }, "gemini-chat-restore").start();
+        }
 
         ComposeView composeView = new ComposeView(this);
         setContentView(composeView);
@@ -388,7 +403,39 @@ public class MainActivity extends ComponentActivity implements UiActions {
                     email == null ? "" : email,
                     name == null ? "" : name,
                     picture == null ? "" : picture);
-            Toast.makeText(this, "Signed in", Toast.LENGTH_SHORT).show();
+            GoogleSessionStore.INSTANCE.save(
+                    this,
+                    email == null ? "" : email,
+                    data.getStringExtra(GoogleAuthActivity.EXTRA_ACCESS_TOKEN),
+                    data.getStringExtra(GoogleAuthActivity.EXTRA_REFRESH_TOKEN),
+                    data.getLongExtra(GoogleAuthActivity.EXTRA_EXPIRES_AT, 0L));
+            Toast.makeText(this, "Signed in · restoring chats", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                try {
+                    int count = ChatBackup.INSTANCE.restoreCount(this);
+                    ChatBackup.INSTANCE.backupNow(this);
+                    mainHandler.post(() -> {
+                        RuntimeState.INSTANCE.bumpHistory();
+                        RuntimeState.INSTANCE.updateBackupMessage(
+                                "Chat backup ready · " + count + " account chats");
+                    });
+                } catch (Exception error) {
+                    mainHandler.post(() -> RuntimeState.INSTANCE.updateBackupMessage(
+                            "Signed in. Chat backup will retry when Drive is available."));
+                }
+            }, "gemini-chat-restore").start();
+        }
+        if (requestCode == REQ_GITHUB_SIGN_IN && resultCode == RESULT_OK) {
+            GithubStore.INSTANCE.load(this);
+            Toast.makeText(this, "GitHub connected", Toast.LENGTH_SHORT).show();
+        }
+        if (requestCode == REQ_SAVE_FILE && resultCode == RESULT_OK && data != null) {
+            Uri target = data.getData();
+            String path = pendingSavePath;
+            pendingSavePath = null;
+            if (target != null && path != null) {
+                new Thread(() -> copyToUri(new File(path), target), "gemini-save-file").start();
+            }
         }
     }
 
@@ -410,7 +457,10 @@ public class MainActivity extends ComponentActivity implements UiActions {
             name = "imported-file";
         }
         name = name.replaceAll("[^A-Za-z0-9._-]", "_");
-        final File workspace = new File(getFilesDir(), "workspace");
+        String active = SettingsStore.INSTANCE.activeWorkspace(this);
+        final File workspace = active == null || active.isEmpty()
+                ? new File(getFilesDir(), "workspace")
+                : new File(active);
         if (!workspace.exists() && !workspace.mkdirs()) {
             Toast.makeText(this, "Could not create workspace", Toast.LENGTH_SHORT).show();
             return;
@@ -428,6 +478,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             candidate = new File(workspace, base + "-" + suffix++ + extension);
         }
         final File destination = candidate;
+        final String finalName = name;
         new Thread(() -> {
             try {
                 InputStream raw = resolver.openInputStream(uri);
@@ -445,17 +496,50 @@ public class MainActivity extends ComponentActivity implements UiActions {
                     output.flush();
                 }
                 final String imported = destination.getName();
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(destination.getAbsolutePath(), options);
+                final boolean image = options.outWidth > 0 && options.outHeight > 0;
+                final Attachment attachment = new Attachment(
+                        imported,
+                        destination.getAbsolutePath(),
+                        destination.length(),
+                        true,
+                        image,
+                        options.outWidth,
+                        options.outHeight,
+                        "");
                 mainHandler.post(() -> {
                     RuntimeState.INSTANCE.setImportedFileName(imported);
+                    RuntimeState.INSTANCE.addPendingAttachment(attachment);
                     Toast.makeText(MainActivity.this,
                             "Imported " + imported, Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception error) {
                 Log.w(TAG, "Import failed", error);
-                mainHandler.post(() -> Toast.makeText(MainActivity.this,
-                        "Import failed: " + error.getMessage(), Toast.LENGTH_LONG).show());
+                final String failedName = finalName;
+                mainHandler.post(() -> {
+                    RuntimeState.INSTANCE.addPendingAttachment(new Attachment(
+                            failedName, "", 0L, false, false, 0, 0,
+                            error.getMessage() == null ? "Import failed" : error.getMessage()));
+                    Toast.makeText(MainActivity.this,
+                            "Import failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
+                });
             }
         }, "gemini-import").start();
+    }
+
+    private void copyToUri(File source, Uri target) {
+        try (InputStream input = new BufferedInputStream(new FileInputStream(source));
+             OutputStream output = new BufferedOutputStream(
+                     getContentResolver().openOutputStream(target))) {
+            copy(input, output);
+            mainHandler.post(() -> Toast.makeText(this,
+                    "Saved " + source.getName(), Toast.LENGTH_SHORT).show());
+        } catch (Exception error) {
+            mainHandler.post(() -> Toast.makeText(this,
+                    "Could not save file: " + error.getMessage(), Toast.LENGTH_LONG).show());
+        }
     }
 
     @Override
@@ -488,7 +572,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
         String clientId = SettingsStore.INSTANCE.googleClientId(this);
         if (clientId.isEmpty()) {
             Toast.makeText(this,
-                    "Set a Google OAuth client ID in Settings > Google account",
+                    "Google sign-in is not configured in this build",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -500,8 +584,60 @@ public class MainActivity extends ComponentActivity implements UiActions {
     }
 
     @Override
+    public void startGithubSignIn() {
+        startActivityForResult(new Intent(this, GithubAuthActivity.class), REQ_GITHUB_SIGN_IN);
+    }
+
+    @Override
+    public void connectRepository() {
+        if (!GithubStore.INSTANCE.getConnected()) {
+            Toast.makeText(this, "Connect GitHub first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        RepositoryWorkspace.INSTANCE.pickAndPrepare(this);
+    }
+
+    @Override
+    public void saveFile(String path) {
+        if (path == null || path.isEmpty()) return;
+        File file = new File(path);
+        pendingSavePath = path;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeFor(file.getName()));
+        intent.putExtra(Intent.EXTRA_TITLE, file.getName());
+        try {
+            startActivityForResult(intent, REQ_SAVE_FILE);
+        } catch (ActivityNotFoundException error) {
+            Toast.makeText(this, "No document provider available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void previewFile(String path) {
+        RuntimeState.INSTANCE.openPreview(path);
+    }
+
+    @Override
+    public void answerQuestion(AgentQuestion question, String answer) {
+        AgentQuestionStore.INSTANCE.answer(this, question, answer);
+    }
+
+    private static String mimeFor(String name) {
+        String lower = name.toLowerCase();
+        if (lower.endsWith(".html") || lower.endsWith(".htm")) return "text/html";
+        if (lower.endsWith(".xml")) return "application/xml";
+        if (lower.endsWith(".json")) return "application/json";
+        if (lower.endsWith(".png")) return "image/png";
+        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".zip")) return "application/zip";
+        return "text/plain";
+    }
+
+    @Override
     public void signOut() {
         ProfileStore.INSTANCE.clear(this);
+        GoogleSessionStore.INSTANCE.clear(this);
         CookieManager cookies = CookieManager.getInstance();
         cookies.removeAllCookies(null);
         cookies.flush();

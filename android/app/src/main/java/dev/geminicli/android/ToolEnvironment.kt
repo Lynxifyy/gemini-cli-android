@@ -117,17 +117,21 @@ object ToolEnvironment {
 
     private fun installAssets(context: Context, abi: String, bin: File, lib: File) {
         val marker = File(bin, ".tools-${BuildConfig.VERSION_CODE}")
-        if (marker.isFile && File(bin, "busybox").isFile && File(bin, "make").isFile) {
+        if (marker.isFile && File(bin, "busybox").isFile && File(bin, "make").isFile &&
+            File(bin, "rustterm").isFile
+        ) {
             return
         }
         val assetDir = "$ASSET_ROOT/$abi"
         copyAsset(context, "$assetDir/busybox", File(bin, "busybox"))
         copyAsset(context, "$assetDir/make", File(bin, "make"))
+        copyAsset(context, "$assetDir/rustterm", File(bin, "rustterm"))
         copyAsset(context, "$assetDir/libbusybox.so", File(lib, "libbusybox.so.1.38.0"))
         copyAsset(context, "$assetDir/libandroid-selinux.so", File(lib, "libandroid-selinux.so"))
         copyAsset(context, "$assetDir/libpcre2-8.so", File(lib, "libpcre2-8.so"))
         File(bin, "busybox").setExecutable(true, false)
         File(bin, "make").setExecutable(true, false)
+        File(bin, "rustterm").setExecutable(true, false)
         try {
             marker.writeText("ok")
         } catch (error: IOException) {
@@ -234,7 +238,7 @@ object ToolEnvironment {
             exit ${'$'}RC
             """.trimIndent() + "\n",
         )
-        listOf("jszip.min.js", "zip.js").forEach { name ->
+        listOf("jszip.min.js", "zip.js", "agent-tools.js", "github-tools.js").forEach { name ->
             try {
                 context.assets.open("$ASSET_ROOT/$name").use { input ->
                     FileOutputStream(File(bin, name)).use { output -> copy(input, output) }
@@ -246,6 +250,25 @@ object ToolEnvironment {
         writeScript(
             File(bin, "zip"),
             "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nCODE=\"\$(cat \"\$BIN/zip.js\")\"\nCODE=\"process.env.ZIP_ARGS = \\\"\$*\\\"; process.env.ZIP_CWD = \\\"\$PWD\\\"; \$CODE\"\nexec \"\$BIN/node\" -e \"\$CODE\"\n",
+        )
+        listOf(
+            "tasklist" to "tasklist",
+            "ask_question" to "ask",
+            "game" to "game",
+            "create_file" to "create",
+        ).forEach { (name, command) ->
+            writeScript(
+                File(bin, name),
+                "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/agent-tools.js\" $command \"\$@\"\n",
+            )
+        }
+        writeScript(
+            File(bin, "github"),
+            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/github-tools.js\" \"\$@\"\n",
+        )
+        writeScript(
+            File(bin, "mkzip"),
+            "#!/system/bin/sh\nexec \"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}/zip\" \"\$@\"\n",
         )
         installCodeIntelWrappers(bin)
         setenv("GEMINI_JSZIP", File(bin, "jszip.min.js").absolutePath)

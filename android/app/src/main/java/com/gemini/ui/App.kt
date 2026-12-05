@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.*
+import dev.geminicli.android.AgentQuestionStore
+import dev.geminicli.android.AgentTaskStore
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
@@ -50,7 +53,7 @@ private fun RemoteProfileImage(url: String) {
     if (image != null) {
         Image(image, "Profile", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     } else {
-        Text("G", color = Color.White)
+        Text("?", color = Color(0xFFD2E3FC), fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     }
 }
 
@@ -61,7 +64,8 @@ fun Avatar(actions: UiActions, onAccount: () -> Unit) {
     Box {
         Box(
             Modifier.size(32.dp).clip(CircleShape)
-                .background(Brush.linearGradient(listOf(GBlue, GPurple, GRed)))
+                .background(Color.Black)
+                .border(1.dp, Color(0xFF3C4043), CircleShape)
                 .clickable { open = true }
                 .semantics { contentDescription = "Profile" },
             Alignment.Center,
@@ -69,7 +73,12 @@ fun Avatar(actions: UiActions, onAccount: () -> Unit) {
             if (ProfileStore.signedIn && ProfileStore.pictureUrl.isNotBlank()) {
                 RemoteProfileImage(ProfileStore.pictureUrl)
             } else {
-                Text("G", color = Color.White)
+                Text(
+                    "?",
+                    color = Color(0xFFD2E3FC),
+                    fontSize = 18.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
             }
         }
         DropdownMenu(open, { open = false }, containerColor = p.input) {
@@ -214,6 +223,7 @@ fun GeminiApp(actions: UiActions) {
         var saveHistory by remember { mutableStateOf(SettingsStore.saveHistory(context)) }
         val scope = rememberCoroutineScope()
         val chat = remember { ChatController(context, scope) }
+        var setupDone by remember { mutableStateOf(SettingsStore.setupComplete(context)) }
 
         fun refreshHistory() {
             history = ChatStore.load(context)
@@ -223,10 +233,14 @@ fun GeminiApp(actions: UiActions) {
             chat.newChat(turns)
             turns.clear()
             draft = ""
+            RuntimeState.clearPendingAttachments()
+            AgentTaskStore.clear(context)
+            AgentQuestionStore.clear(context)
             refreshHistory()
         }
 
         fun openChat(saved: SavedChat) {
+            RuntimeState.clearPendingAttachments()
             chat.open(saved, turns)
             modelId = saved.model
             chatMode = saved.mode
@@ -247,26 +261,38 @@ fun GeminiApp(actions: UiActions) {
             chat.newChat(emptyList())
             turns.clear()
             draft = ""
+            RuntimeState.clearPendingAttachments()
+            AgentTaskStore.clear(context)
+            AgentQuestionStore.clear(context)
             refreshHistory()
         }
 
         fun usePrompt(prompt: String) {
             chat.newChat(turns)
             turns.clear()
+            RuntimeState.clearPendingAttachments()
+            AgentTaskStore.clear(context)
+            AgentQuestionStore.clear(context)
             draft = prompt
             route = "chat"
             refreshHistory()
         }
 
         fun send(text: String) {
+            if (chat.busy) return
             val prompt = text.trim()
             if (prompt.isEmpty()) return
+            val pending = RuntimeState.pendingAttachments
             draft = ""
-            chat.send(prompt, turns, chatMode)
+            RuntimeState.clearPendingAttachments()
+            chat.send(prompt, pending, turns, chatMode)
         }
 
         LaunchedEffect(chat.busy) {
             if (!chat.busy) refreshHistory()
+        }
+        LaunchedEffect(RuntimeState.historyRevision) {
+            refreshHistory()
         }
         LaunchedEffect(route) {
             if (route == "search" || route == "activity") refreshHistory()
@@ -288,11 +314,15 @@ fun GeminiApp(actions: UiActions) {
         val settingsRoutes = remember {
             setOf(
                 "appearance", "model", "apiKey", "account", "approval", "privacy",
-                "workspace", "shell", "backend", "about",
+                "workspace", "shell", "terminal", "backend", "about",
             )
         }
         BackHandler(enabled = route != "chat") {
             route = if (route in settingsRoutes) "settings" else "chat"
+        }
+        if (!setupDone) {
+            SetupWizard(actions) { setupDone = true }
+            return@GeminiTheme
         }
         val content: @Composable () -> Unit = {
             when (route) {
@@ -312,6 +342,7 @@ fun GeminiApp(actions: UiActions) {
                     onDraft = { draft = it },
                     onSend = { send(it) },
                     onImport = { actions.importFile() },
+                    onConnectRepository = { actions.connectRepository() },
                     onRetry = { chat.retry(it, turns, chatMode) },
                     busy = chat.busy,
                     actions = actions,
@@ -346,6 +377,7 @@ fun GeminiApp(actions: UiActions) {
                 "privacy" -> PrivacyScreen(backToSettings, actions, { clearChats() })
                 "workspace" -> WorkspaceScreen(backToSettings, actions)
                 "shell" -> ShellToolsScreen(backToSettings)
+                "terminal" -> TerminalScreen(backToSettings, actions)
                 "backend" -> BackendScreen(backToSettings, state)
                 else -> AboutScreen(backToSettings, actions)
             }
@@ -443,6 +475,7 @@ fun GeminiApp(actions: UiActions) {
                 }
             }
             actions.webPreviewUrl?.let { WebPreviewDialog(it, actions) }
+            RuntimeState.previewFilePath?.let { FilePreviewDialog(it, actions) }
         }
     }
 }

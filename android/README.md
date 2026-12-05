@@ -7,7 +7,8 @@ ADB session is needed after installation.
 
 ## Features
 
-- Native Jetpack Compose Material 3 chat UI with streaming responses.
+- Native Jetpack Compose Material 3 chat UI with streaming responses and a
+  first-run setup wizard for model and tool approval.
 - Chat and Task modes: Task mode runs the CLI with tools enabled and a
   task-completion prompt.
 - Model picker with the real Gemini CLI models (`auto`, Gemini 3.5 Flash, Gemini
@@ -16,6 +17,11 @@ ADB session is needed after installation.
   toggle.
 - File import through the Android document picker; imported files are placed in
   the CLI workspace and referenced with `@filename` in the composer.
+- Google sign-in with optional Google Drive app-data chat backup, and GitHub
+  sign-in with repository workspace download/push tools.
+- Live task and question cards for agent tools, plus in-app file previews and a
+  built-in terminal backed by a native `rustterm` helper.
+- Repository workspace support with `github tree/read/write/push` commands.
 - Copy, share, and regenerate actions on responses.
 - Settings for the API key, model, tool approval, theme, and motion. Settings
   are saved in `SharedPreferences`.
@@ -38,9 +44,9 @@ MainActivity (Java)
        - streams events into the Compose UI
 ```
 
-The HTTP server binds to loopback only. `/chat` requires a random token that is
-generated per launch. The old terminal endpoints remain for compatibility, but
-the native UI uses only `/chat`.
+The HTTP server binds to loopback only. `/chat` and `/tool/*` require a random
+token that is generated per launch. The native terminal uses the token-gated
+`/tool/shell` endpoint.
 
 ## Build
 
@@ -93,8 +99,9 @@ environment. Without a keystore the release build is unsigned.
 
 ## First run
 
-1. Open the app.
-2. Tap the menu, choose **Settings**, and paste a Gemini API key from
+1. Open the app. The setup wizard asks you to sign in (optional), choose a
+   default model, and choose a tool approval mode.
+2. Tap **Settings > API key** and paste a Gemini API key from
    [Google AI Studio](https://aistudio.google.com/apikey).
 3. Pick a model. The default is `auto`, which lets the CLI choose. You can also
    enter a custom model ID.

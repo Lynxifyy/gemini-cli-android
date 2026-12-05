@@ -17,6 +17,14 @@ object RuntimeState {
         private set
     var importedFile by mutableStateOf<String?>(null)
         private set
+    var pendingAttachments by mutableStateOf<List<Attachment>>(emptyList())
+        private set
+    var previewFilePath by mutableStateOf<String?>(null)
+        private set
+    var backupMessage by mutableStateOf<String?>(null)
+        private set
+    var historyRevision by mutableIntStateOf(0)
+        private set
 
     fun setRuntime(port: Int, token: String) {
         this.port = port
@@ -36,5 +44,33 @@ object RuntimeState {
 
     fun clearImportedFile() {
         importedFile = null
+    }
+
+    fun addPendingAttachment(attachment: Attachment) {
+        pendingAttachments = pendingAttachments + attachment
+    }
+
+    fun removePendingAttachment(name: String) {
+        pendingAttachments = pendingAttachments.filterNot { it.name == name }
+    }
+
+    fun clearPendingAttachments() {
+        pendingAttachments = emptyList()
+    }
+
+    fun openPreview(path: String) {
+        previewFilePath = path
+    }
+
+    fun closePreview() {
+        previewFilePath = null
+    }
+
+    fun updateBackupMessage(message: String?) {
+        backupMessage = message
+    }
+
+    fun bumpHistory() {
+        historyRevision++
     }
 }

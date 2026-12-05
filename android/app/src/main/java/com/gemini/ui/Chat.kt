@@ -17,11 +17,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.*
+import dev.geminicli.android.Attachment
+import dev.geminicli.android.GithubStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.UiActions
 import kotlinx.coroutines.delay
 
-class Turn(val q: String) {
+class Turn(
+    val q: String,
+    val attachments: List<Attachment> = emptyList(),
+) {
     var phase by mutableIntStateOf(0)
     var text by mutableStateOf("")
     var status by mutableStateOf("Thinking")
@@ -114,26 +119,64 @@ fun Composer(
     onModel: (String) -> Unit,
     onSend: (String) -> Unit,
     onImport: () -> Unit,
+    onConnectRepository: () -> Unit,
     busy: Boolean,
 ) {
     val p = LocalPal.current
-    val imported = RuntimeState.importedFile
-    LaunchedEffect(imported) {
-        val file = imported
-        if (!file.isNullOrBlank()) {
-            val reference = "@$file"
-            if (!draft.contains(reference)) {
-                onDraft((draft.trimEnd() + " " + reference + " ").trimStart())
+    val attachments = RuntimeState.pendingAttachments
+    Column(Modifier.fillMaxWidth()) {
+        if (attachments.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                attachments.forEach { attachment ->
+                    AttachmentCard(attachment, onRemove = {
+                        RuntimeState.removePendingAttachment(attachment.name)
+                    })
+                }
             }
-            RuntimeState.clearImportedFile()
         }
-    }
-    Row(
+        Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(p.input)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = CenterVertically,
     ) {
-        IconButton(onImport) { Icon(Icons.Outlined.Add, "Import a file", tint = p.text) }
+        Box {
+            var addMenu by remember { mutableStateOf(false) }
+            IconButton({ addMenu = true }) { Icon(Icons.Outlined.Add, "Add", tint = p.text) }
+            DropdownMenu(
+                addMenu,
+                { addMenu = false },
+                containerColor = p.input,
+                shape = RoundedCornerShape(18.dp),
+            ) {
+                DropdownMenuItem(
+                    { Text("Add file") },
+                    { addMenu = false; onImport() },
+                    leadingIcon = { Icon(Icons.Outlined.AttachFile, null, tint = p.text) },
+                )
+                DropdownMenuItem(
+                    {
+                        Column {
+                            Text("Connect repository", color = if (GithubStore.connected) p.text else p.sub)
+                            Text(
+                                if (GithubStore.connected) "Use an isolated GitHub workspace"
+                                else "Sign in with GitHub first",
+                                color = p.sub,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    },
+                    { addMenu = false; onConnectRepository() },
+                    enabled = GithubStore.connected,
+                    leadingIcon = {
+                        GithubIcon(20.dp, if (GithubStore.connected) p.text else p.sub)
+                    },
+                )
+            }
+        }
         Box(Modifier.weight(1f)) {
             if (draft.isEmpty()) Text("Ask Gemini", color = p.sub, fontSize = 18.sp)
             BasicTextField(
@@ -151,15 +194,25 @@ fun Composer(
         ) {
             Icon(Icons.Outlined.Send, "Send", tint = if (draft.isNotBlank() && !busy) p.text else p.sub)
         }
+        }
     }
 }
 
 @Composable
-fun UserBox(q: String) {
+fun UserBox(t: Turn) {
     val p = LocalPal.current
-    Row(Modifier.fillMaxWidth(), Arrangement.End) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        if (t.attachments.isNotEmpty()) {
+            Row(
+                Modifier.widthIn(max = 520.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                t.attachments.forEach { AttachmentCard(it, onRemove = null) }
+            }
+            Spacer(Modifier.height(6.dp))
+        }
         Text(
-            q,
+            t.q,
             Modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp))
                 .background(p.bubble).padding(18.dp, 12.dp),
             color = p.text,
@@ -238,6 +291,7 @@ fun ChatScreen(
     onDraft: (String) -> Unit,
     onSend: (String) -> Unit,
     onImport: () -> Unit,
+    onConnectRepository: () -> Unit,
     onRetry: (String) -> Unit,
     busy: Boolean,
     actions: UiActions,
@@ -263,7 +317,9 @@ fun ChatScreen(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                Composer(draft, onDraft, model, onModel, send, onImport, busy)
+                LiveTaskList()
+                LiveQuestion(actions)
+                Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy)
                 Spacer(Modifier.height(24.dp))
                 listOf(
                     Icons.Outlined.Newspaper to "Send me a 5-minute morning briefing",
@@ -294,11 +350,13 @@ fun ChatScreen(
                     contentPadding = PaddingValues(vertical = 24.dp),
                 ) {
                     turns.forEach { t ->
-                        item { UserBox(t.q) }
+                        item { UserBox(t) }
                         item { GeminiBox(t, actions, onRetry) }
                     }
                 }
                 Column(Modifier.padding(16.dp)) {
+                    LiveTaskList()
+                    LiveQuestion(actions)
                     Row(Modifier.fillMaxWidth(), Arrangement.Start) { ModePill(mode, onMode) }
                     if (mode == "task") {
                         Text(
@@ -309,7 +367,7 @@ fun ChatScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Composer(draft, onDraft, model, onModel, send, onImport, busy)
+                    Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy)
                 }
             }
         }

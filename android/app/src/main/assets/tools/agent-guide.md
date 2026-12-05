@@ -67,3 +67,56 @@ This writes both an SVG and an Android `<vector>` drawable. Kinds: `circle`, `ro
 - Use `ast_query` to confirm symbols and call sites instead of guessing.
 - Treat non-zero exits and `error`/`warning` lines as real findings; fix them or explain why they are false positives.
 - `python3`, `git`, `cmake`, `ninja` and `clang` are only available if `geminix doctor` says so. Do not pretend they ran.
+
+## Create and package files
+
+```sh
+create_file path/to/file.txt --content 'hello'
+printf '%s' "$CONTENT" | create_file path/to/file.txt
+mkzip -r resource-pack.zip pack.mcmeta assets data
+```
+
+`create_file` creates parent folders and refuses paths outside the workspace. `mkzip` is the
+same recursive ZIP writer as `zip`; it preserves the folder layout the game expects.
+
+## Track long tasks
+
+```sh
+tasklist set --name "Build resource pack" --description "Create textures and metadata" --progress 15
+tasklist set --name "Build resource pack" --progress 60
+tasklist set --name "Build resource pack" --progress 100 --status done
+tasklist clear
+```
+
+The app shows this list above the composer with a live progress bar. Update it as work advances.
+
+## Ask the user a question
+
+```sh
+ask_question --question "Which Minecraft edition?" --answers "Java|Bedrock"
+```
+
+This blocks until the user taps an answer in the app, then prints it. Use it only when a choice
+changes the result and you cannot infer the answer from the workspace.
+
+## GitHub repository work
+
+```sh
+github repos
+github tree OWNER/REPO
+github read OWNER/REPO path/to/file
+printf '%s' "$CONTENT" | github write OWNER/REPO path/to/file "Update file"
+github push OWNER/REPO "Describe the change"
+```
+
+`github push` uploads the current workspace tree to the repository's default branch. Never push
+without checking `github tree` and reviewing the files first.
+
+## Game research
+
+```sh
+game minecraft
+```
+
+This prints the Minecraft deep-research protocol. Use `web_search` and `web_fetch` for current
+version-specific facts, inspect local files, and verify generated JSON and ZIP layouts.

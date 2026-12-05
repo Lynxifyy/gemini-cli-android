@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.BuildConfig
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.GithubStore
 import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
@@ -227,6 +229,7 @@ fun CreateScreen(onUse: (String) -> Unit) {
                 PromptStarter(Icons.Outlined.Description, "Draft a document", "From an outline", "Draft a clear document from this outline: [outline]. Use headings, short paragraphs, and a summary at the end."),
                 PromptStarter(Icons.Outlined.Code, "Build a prototype", "Working code", "Build a small working prototype for: [idea]. Keep it minimal, include run instructions, and verify it runs."),
                 PromptStarter(Icons.Outlined.Dashboard, "Analyze data", "Find the signal", "Analyze the data I provide. Describe the columns, find trends and outliers, and recommend next steps."),
+                PromptStarter(Icons.Outlined.SportsEsports, "Minecraft research", "Build a real pack or mod", "Run `game minecraft` first, then do heavy, version-specific research for my Minecraft task. Build the files, zip them with `mkzip`, and verify the layout. Task: [describe your Minecraft idea]."),
             ),
             onUse,
         )
@@ -350,6 +353,7 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
         Nav(Icons.Outlined.Memory, "Model", modelName(model)) { go("model") }
         Nav(Icons.Outlined.Folder, "Workspace files", "Files Gemini can read and edit") { go("workspace") }
         Nav(Icons.Outlined.Terminal, "Shell & tools", "TMPDIR, PATH and diagnostics") { go("shell") }
+        Nav(Icons.Outlined.Terminal, "Terminal", "Advanced command runner") { go("terminal") }
         Nav(Icons.Outlined.Lock, "Privacy & safety") { go("privacy") }
         Head("CLI")
         Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") { go("backend") }
@@ -359,6 +363,9 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
             "Google account",
             if (ProfileStore.signedIn) ProfileStore.email.ifBlank { "Signed in" } else "Not signed in",
         ) { go("account") }
+        Nav(Icons.Outlined.Code, "GitHub", if (GithubStore.connected) GithubStore.login else "Not connected") {
+            go("account")
+        }
         Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
         Nav(Icons.Outlined.UploadFile, "Import file", "Add a file to the workspace") { actions.importFile() }
         Head("About")
@@ -434,70 +441,164 @@ fun ShellToolsScreen(back: () -> Unit) {
 @Composable
 fun AccountScreen(back: () -> Unit, actions: UiActions) {
     val context = LocalContext.current
-    var clientId by remember { mutableStateOf(SettingsStore.googleClientId(context)) }
-    var redirect by remember { mutableStateOf(SettingsStore.googleRedirectUri(context)) }
+    val p = LocalPal.current
+    var developer by remember { mutableStateOf(SettingsStore.developerMode(context)) }
+    var confirmDeveloper by remember { mutableStateOf(false) }
+    var clientId by remember {
+        mutableStateOf(
+            if (developer) SettingsStore.googleClientIdOverride(context) else "",
+        )
+    }
+    var redirect by remember {
+        mutableStateOf(
+            if (developer) SettingsStore.googleRedirectUriOverride(context) else "",
+        )
+    }
     Page("Google account", back) {
         if (ProfileStore.signedIn) {
-            Text(
-                ProfileStore.name.ifBlank { "Signed in" },
-                color = LocalPal.current.text,
-                fontSize = 20.sp,
-            )
-            Text(ProfileStore.email, color = LocalPal.current.sub, fontSize = 14.sp)
+            Text(ProfileStore.name.ifBlank { "Signed in" }, color = p.text, fontSize = 20.sp)
+            Text(ProfileStore.email, color = p.sub, fontSize = 14.sp)
             Button(
                 {
-                    SettingsStore.setGoogleClientId(context, clientId)
-                    SettingsStore.setGoogleRedirectUri(context, redirect)
                     actions.signOut()
                 },
                 Modifier.padding(top = 12.dp),
             ) { Text("Sign out") }
+            val backup = RuntimeState.backupMessage.orEmpty()
+            if (backup.isNotBlank()) {
+                Text(
+                    backup,
+                    color = p.accent,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
             Spacer(Modifier.height(20.dp))
         } else {
             Text(
-                "Sign in with Google to show your name and profile picture. Create an OAuth 2.0 client for an installed app, then paste its client ID and registered redirect URI here.",
-                color = LocalPal.current.sub,
+                "Sign in with Google to sync your chats and profile. Chat history is backed up to this account's private Google Drive app-data folder.",
+                color = p.sub,
                 fontSize = 14.sp,
             )
             Spacer(Modifier.height(12.dp))
         }
-        Head("OAuth client")
-        OutlinedTextField(
-            value = clientId,
-            onValueChange = { clientId = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Client ID") },
-            placeholder = { Text("123-abc.apps.googleusercontent.com") },
-            singleLine = true,
+        Head("Google sign-in")
+        Text(
+            "The built-in OAuth client is used automatically. Its client ID is hidden and cannot be changed unless developer mode is enabled.",
+            color = p.sub,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
-        OutlinedTextField(
-            value = redirect,
-            onValueChange = { redirect = it },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            label = { Text("Redirect URI") },
-            placeholder = { Text("dev.geminicli.android:/oauth2redirect") },
-            singleLine = true,
-        )
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = CenterVertically) {
-            TextButton({
-                SettingsStore.setGoogleClientId(context, clientId)
-                SettingsStore.setGoogleRedirectUri(context, redirect)
-            }) { Text("Save") }
-            Spacer(Modifier.weight(1f))
-            Button(
-                {
+        Button(
+            {
+                if (developer) {
                     SettingsStore.setGoogleClientId(context, clientId)
                     SettingsStore.setGoogleRedirectUri(context, redirect)
-                    actions.startGoogleSignIn()
-                },
-                enabled = clientId.isNotBlank() && redirect.isNotBlank(),
-            ) { Text("Sign in with Google") }
+                }
+                actions.startGoogleSignIn()
+            },
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            enabled = SettingsStore.googleClientId(context).isNotBlank(),
+        ) {
+            GoogleIcon(20.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Sign in with Google")
         }
-        Spacer(Modifier.height(12.dp))
+        Head("GitHub")
         Text(
-            "The redirect URI must be registered on the same OAuth client. Google may reject embedded WebView sign-in for some client types; if that happens, use a client type that permits installed-app redirects.",
-            color = LocalPal.current.sub,
-            fontSize = 12.sp,
+            if (GithubStore.connected) {
+                "Connected as ${GithubStore.login}. Repository workspaces use an isolated copy of the active repo."
+            } else {
+                "Connect GitHub to download a repository into an isolated workspace and push verified changes."
+            },
+            color = p.sub,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+        Button(
+            {
+                if (GithubStore.connected) {
+                    GithubStore.clear(context)
+                    SettingsStore.setActiveWorkspace(context, "")
+                } else {
+                    actions.startGithubSignIn()
+                }
+            },
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            GithubIcon(20.dp, if (GithubStore.connected) p.text else Color.Black)
+            Spacer(Modifier.width(10.dp))
+            Text(if (GithubStore.connected) "Disconnect GitHub" else "Connect GitHub")
+        }
+        Head("Developer")
+        ToggleRow(
+            Icons.Outlined.BugReport,
+            "Developer mode",
+            "Required to override OAuth client settings",
+            developer,
+        ) {
+            if (!developer && it) confirmDeveloper = true
+            else {
+                developer = it
+                SettingsStore.setDeveloperMode(context, it)
+                if (!it) {
+                    clientId = ""
+                    redirect = ""
+                }
+            }
+        }
+        if (developer) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = clientId,
+                onValueChange = { clientId = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Custom Client ID") },
+                placeholder = { Text("Leave blank for the hidden built-in client") },
+                singleLine = true,
+            )
+            OutlinedTextField(
+                value = redirect,
+                onValueChange = { redirect = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                label = { Text("Custom Redirect URI") },
+                placeholder = { Text(SettingsStore.DEFAULT_GOOGLE_REDIRECT_URI) },
+                singleLine = true,
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = CenterVertically) {
+                TextButton({
+                    SettingsStore.setGoogleClientId(context, clientId)
+                    SettingsStore.setGoogleRedirectUri(context, redirect)
+                }) { Text("Save custom values") }
+                Spacer(Modifier.weight(1f))
+                TextButton({
+                    clientId = ""
+                    redirect = ""
+                    SettingsStore.setGoogleClientId(context, "")
+                    SettingsStore.setGoogleRedirectUri(context, "")
+                }) { Text("Reset to built-in") }
+            }
+        }
+    }
+    if (confirmDeveloper) {
+        AlertDialog(
+            onDismissRequest = { confirmDeveloper = false },
+            title = { Text("Enable developer mode?") },
+            text = {
+                Text(
+                    "Developer mode lets you replace the built-in Google OAuth client. Only use a client ID you own. A wrong client can break sign-in and chat backup.",
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    developer = true
+                    SettingsStore.setDeveloperMode(context, true)
+                    confirmDeveloper = false
+                }) { Text("Enable") }
+            },
+            dismissButton = {
+                TextButton({ confirmDeveloper = false }) { Text("Cancel") }
+            },
         )
     }
 }
@@ -582,14 +683,25 @@ fun BackendScreen(back: () -> Unit, state: RuntimeState) = Page("Backend", back)
     Item(Icons.Outlined.Lock, "Loopback only", "Every /chat request requires the per-launch token")
     Item(Icons.Outlined.Memory, "Runtime", "Node.js 18 · headless stream-json")
     Head("Endpoints")
-    Text("/health · /chat · /config", color = p.sub, fontSize = 13.sp, modifier = Modifier.padding(12.dp))
+    Text(
+        "/health · /chat · /config · /tool/node · /tool/shell",
+        color = p.sub,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(12.dp),
+    )
 }
 
-private fun workspaceFiles(context: android.content.Context): List<File> =
-    File(context.filesDir, "workspace").listFiles()
-        ?.filter { it.isFile }
-        ?.sortedBy { it.name.lowercase() }
-        ?: emptyList()
+private fun workspaceRoot(context: android.content.Context): File =
+    SettingsStore.activeWorkspace(context).takeIf { it.isNotBlank() }?.let(::File)
+        ?: File(context.filesDir, "workspace")
+
+private fun workspaceFiles(context: android.content.Context): List<File> {
+    val root = workspaceRoot(context)
+    return root.walkTopDown()
+        .filter { it.isFile }
+        .sortedBy { it.relativeTo(root).path.lowercase() }
+        .toList()
+}
 
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
@@ -625,7 +737,12 @@ fun WorkspaceScreen(back: () -> Unit, actions: UiActions) {
             )
         }
         files.forEach { file ->
-            Item(Icons.Outlined.Description, file.name, formatSize(file.length())) {
+            Item(
+                Icons.Outlined.Description,
+                file.relativeTo(workspaceRoot(context)).path,
+                formatSize(file.length()),
+                onClick = { actions.previewFile(file.absolutePath) },
+            ) {
                 IconButton({
                     file.delete()
                     files = workspaceFiles(context)

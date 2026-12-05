@@ -72,3 +72,6 @@ conductor/
 
 # OpenHands agent memory
 .openhands/
+
+# Rust terminal build output
+rust/terminal/target/

@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 /**
  * In-app OAuth 2.0 authorization-code flow with PKCE.
  *
- * The client ID and redirect URI are configured in Settings > Google account.
+ * The client ID and redirect URI come from the build or a developer override.
  * No client secret is used: this is a public installed-app client.
  */
 class GoogleAuthActivity : Activity() {
@@ -40,6 +40,9 @@ class GoogleAuthActivity : Activity() {
         const val EXTRA_EMAIL = "email"
         const val EXTRA_NAME = "name"
         const val EXTRA_PICTURE = "picture"
+        const val EXTRA_ACCESS_TOKEN = "access_token"
+        const val EXTRA_REFRESH_TOKEN = "refresh_token"
+        const val EXTRA_EXPIRES_AT = "expires_at"
 
         private const val AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
         private const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
@@ -164,11 +167,16 @@ class GoogleAuthActivity : Activity() {
             .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("redirect_uri", redirectUri)
             .appendQueryParameter("response_type", "code")
-            .appendQueryParameter("scope", "openid email profile")
+            .appendQueryParameter(
+                "scope",
+                "openid email profile https://www.googleapis.com/auth/drive.appdata",
+            )
+            .appendQueryParameter("access_type", "offline")
+            .appendQueryParameter("include_granted_scopes", "true")
             .appendQueryParameter("code_challenge", challenge)
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("state", state)
-            .appendQueryParameter("prompt", "select_account")
+            .appendQueryParameter("prompt", "select_account consent")
             .build()
             .toString()
         webView.loadUrl(authUrl)
@@ -231,13 +239,18 @@ class GoogleAuthActivity : Activity() {
                     )
                 }
                 val profile = fetchProfile(accessToken, tokenJson.optString("id_token"))
+                val expiresAt = System.currentTimeMillis() +
+                    tokenJson.optLong("expires_in", 3600L) * 1000L
                 runOnUiThread {
                     setResult(
                         RESULT_OK,
                         Intent()
                             .putExtra(EXTRA_EMAIL, profile.first)
                             .putExtra(EXTRA_NAME, profile.second)
-                            .putExtra(EXTRA_PICTURE, profile.third),
+                            .putExtra(EXTRA_PICTURE, profile.third)
+                            .putExtra(EXTRA_ACCESS_TOKEN, accessToken)
+                            .putExtra(EXTRA_REFRESH_TOKEN, tokenJson.optString("refresh_token"))
+                            .putExtra(EXTRA_EXPIRES_AT, expiresAt),
                     )
                     finish()
                 }

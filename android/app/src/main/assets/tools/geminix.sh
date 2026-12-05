@@ -43,7 +43,7 @@ doctor() {
     echo "tmp: NOT WRITABLE ($TMPDIR)"
   fi
   echo "PATH=$PATH"
-  for cmd in sh busybox unzip zip tar gzip grep sed awk find make node python3 git cmake ninja clang logcat dumpsys pm am getprop diagnose_code ast_query incremental_verify auto_bisect fuzz_harness term_mux render_ui_snapshot inspect_layout_hierarchy gen_asset_pipeline; do
+  for cmd in sh busybox unzip zip mkzip tar gzip grep sed awk find make node rustterm python3 git cmake ninja clang logcat dumpsys pm am getprop diagnose_code ast_query incremental_verify auto_bisect fuzz_harness term_mux render_ui_snapshot inspect_layout_hierarchy gen_asset_pipeline tasklist ask_question game create_file github; do
     found="$(command -v "$cmd" 2>/dev/null || true)"
     if [ -n "$found" ]; then
       echo "ok      $cmd -> $found"

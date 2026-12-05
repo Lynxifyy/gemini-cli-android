@@ -14,6 +14,7 @@ if (data.tmp) {
 }
 if (data.path) process.env.PATH = data.path;
 if (data.tools) process.env.GEMINI_TOOLS_BIN = data.tools;
+if (data.githubToken) process.env.GITHUB_TOKEN = data.githubToken;
 const post = (stream, chunk) => {
   try {
     parentPort.postMessage({ stream, data: String(chunk) });
@@ -142,9 +143,16 @@ if (data.workspace) {
 }
 
 const taskMode = data.mode === 'task';
+const androidTools = [
+  'Android toolbelt: use tasklist for multi-step work (the app shows live progress).',
+  'Use ask_question only when a choice changes the result; it blocks until the user answers.',
+  'Use create_file and mkzip for generated files, and preview HTML/XML in the app.',
+  'Use game minecraft for Minecraft work and research current version facts with web_search/web_fetch.',
+  'If GitHub is connected, use github tree/read/write/push; never push without reviewing files.',
+].join(' ');
 const prompt = taskMode
-  ? `You are in Task mode. Complete the request end-to-end using tools and file edits as needed. Verify the result, then summarize what you changed. Do not ask follow-up questions unless you are blocked.\n\nTask:\n${data.prompt}`
-  : data.prompt;
+  ? `You are in Task mode. Complete the request end-to-end using tools and file edits as needed. Verify the result, then summarize what you changed. Do not ask follow-up questions unless you are blocked. ${androidTools}\n\nTask:\n${data.prompt}`
+  : `${androidTools}\n\n${data.prompt}`;
 const approvalMode = taskMode ? 'yolo' : data.approvalMode;
 const args = ['--prompt', prompt, '--output-format', 'stream-json'];
 if (data.model) args.push('--model', data.model);

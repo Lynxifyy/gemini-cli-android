@@ -44,7 +44,7 @@ class ChatController(
         createdAt = chat.createdAt
         turns.clear()
         chat.turns.forEach { saved ->
-            turns.add(Turn(saved.prompt).apply {
+            turns.add(Turn(saved.prompt, saved.attachments).apply {
                 text = saved.answer
                 status = saved.status.ifBlank { "Thinking" }
                 statusStartedAt = System.currentTimeMillis()
@@ -78,26 +78,39 @@ class ChatController(
                 model = SettingsStore.model(context),
                 mode = SettingsStore.mode(context),
                 turns = turns.map {
-                    SavedTurn(it.q, it.text, it.status, it.phase)
+                    SavedTurn(it.q, it.text, it.status, it.phase, it.attachments)
                 },
             ),
         )
     }
 
-    fun send(prompt: String, turns: MutableList<Turn>, mode: String) {
+    fun send(
+        prompt: String,
+        attachments: List<dev.geminicli.android.Attachment>,
+        turns: MutableList<Turn>,
+        mode: String,
+    ) {
         val text = prompt.trim()
         if (busy || text.isEmpty()) return
         if (chatId == null) {
             chatId = ChatStore.newId()
             createdAt = System.currentTimeMillis()
         }
-        val turn = Turn(text)
+        val turn = Turn(text, attachments)
+        val cliPrompt = buildString {
+            append(text)
+            val files = attachments.filter { it.success }
+            if (files.isNotEmpty()) {
+                append("\n\nFiles already imported into the workspace:\n")
+                files.forEach { append("@${it.name}\n") }
+            }
+        }
         turns.add(turn)
         busy = true
         scope.launch {
             try {
                 val next = withContext(Dispatchers.IO) {
-                    ChatClient(context).stream(text, sessionId, mode) { event ->
+                    ChatClient(context).stream(cliPrompt, sessionId, mode) { event ->
                         withContext(Dispatchers.Main) { applyEvent(turn, event) }
                     }
                 }
@@ -121,10 +134,10 @@ class ChatController(
 
     fun retry(prompt: String, turns: MutableList<Turn>, mode: String) {
         if (busy) return
-        if (turns.isNotEmpty() && turns.last().q == prompt) {
-            turns.removeAt(turns.lastIndex)
-        }
-        send(prompt, turns, mode)
+        val last = turns.lastOrNull()
+        val attachments = if (last?.q == prompt) last.attachments else emptyList()
+        if (last?.q == prompt) turns.removeAt(turns.lastIndex)
+        send(prompt, attachments, turns, mode)
     }
 
     private fun applyEvent(turn: Turn, event: JSONObject) {

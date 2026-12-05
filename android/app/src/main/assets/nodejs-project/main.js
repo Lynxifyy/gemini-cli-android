@@ -13,6 +13,7 @@ const path = require('node:path');
 const http = require('node:http');
 const os = require('node:os');
 const vm = require('node:vm');
+const { spawn } = require('node:child_process');
 const { Worker } = require('node:worker_threads');
 const { Readable, Writable } = require('node:stream');
 const { File } = require('node:buffer');
@@ -402,6 +403,12 @@ function handleChat(req, res) {
           ? body.approvalMode
           : CONFIG.approvalMode;
       const mode = body.mode === 'task' ? 'task' : 'chat';
+      const workspace =
+        typeof body.workspace === 'string' && body.workspace
+          ? body.workspace
+          : CONFIG.workspace;
+      const githubToken =
+        typeof body.githubToken === 'string' ? body.githubToken : '';
 
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -432,7 +439,8 @@ function handleChat(req, res) {
           model,
           approvalMode,
           mode,
-          workspace: CONFIG.workspace,
+          workspace,
+          githubToken,
           geminiHome: CONFIG.geminiHome,
           home: CONFIG.home,
           tmp: CONFIG.tmp,
@@ -551,6 +559,7 @@ const server = http.createServer(async (req, res) => {
     url.pathname === '/chat' ||
     url.pathname === '/restart' ||
     url.pathname === '/tool/node' ||
+    url.pathname === '/tool/shell' ||
     url.pathname === '/exit';
 
   if (isApi && !authorized(req, url)) {
@@ -625,6 +634,116 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/chat' && req.method === 'POST') {
     handleChat(req, res);
+    return;
+  }
+
+  if (url.pathname === '/tool/shell') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { ok: false, error: 'POST required' });
+      return;
+    }
+    readBody(req, 256 * 1024)
+      .then((raw) => {
+        let body;
+        try {
+          body = JSON.parse(raw || '{}');
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'invalid JSON body' });
+          return;
+        }
+        const command =
+          typeof body.command === 'string' ? body.command.trim() : '';
+        if (!command) {
+          sendJson(res, 400, { ok: false, error: 'command is required' });
+          return;
+        }
+        const cwd =
+          typeof body.cwd === 'string' && body.cwd
+            ? body.cwd
+            : CONFIG.workspace;
+        const rustterm = path.join(CONFIG.tools || '', 'rustterm');
+        if (CONFIG.tools && fs.existsSync(rustterm)) {
+          const native = spawn(
+            rustterm,
+            ['--command', command, '--cwd', cwd, '--timeout', '120'],
+            { env: process.env, stdio: ['ignore', 'pipe', 'pipe'] },
+          );
+          let output = '';
+          let nativeErr = '';
+          let settled = false;
+          const finishNative = (payload) => {
+            if (settled) return;
+            settled = true;
+            sendJson(res, 200, payload);
+          };
+          native.stdout.on('data', (chunk) => {
+            output = (output + String(chunk)).slice(0, 1024 * 1024);
+          });
+          native.stderr.on('data', (chunk) => {
+            nativeErr = (nativeErr + String(chunk)).slice(0, 64 * 1024);
+          });
+          native.on('error', (error) => {
+            finishNative({
+              ok: false,
+              code: 127,
+              stdout: '',
+              stderr: String(error.message || error),
+            });
+          });
+          native.on('close', () => {
+            try {
+              finishNative(JSON.parse(output || '{}'));
+            } catch {
+              finishNative({
+                ok: false,
+                code: -1,
+                stdout: output,
+                stderr: nativeErr || 'rustterm returned invalid output',
+              });
+            }
+          });
+          return;
+        }
+        const child = spawn('/system/bin/sh', ['-c', command], {
+          cwd,
+          env: process.env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stdout = '';
+        let stderr = '';
+        const append = (current, chunk) =>
+          (current + String(chunk)).slice(0, 1024 * 1024);
+        child.stdout.on('data', (chunk) => {
+          stdout = append(stdout, chunk);
+        });
+        child.stderr.on('data', (chunk) => {
+          stderr = append(stderr, chunk);
+        });
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+        }, 120000);
+        child.on('error', (error) => {
+          clearTimeout(timer);
+          sendJson(res, 200, {
+            ok: false,
+            code: 127,
+            stdout,
+            stderr: stderr + String(error.message || error),
+          });
+        });
+        child.on('close', (code) => {
+          clearTimeout(timer);
+          sendJson(res, 200, {
+            ok: code === 0,
+            code: code == null ? -1 : code,
+            stdout,
+            stderr,
+          });
+        });
+      })
+      .catch((error) =>
+        sendJson(res, 400, { ok: false, error: String(error) }),
+      );
     return;
   }
 

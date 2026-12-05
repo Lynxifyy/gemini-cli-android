@@ -39,6 +39,10 @@ class ChatClient(private val context: Context) {
                 put("model", SettingsStore.model(context))
                 put("approvalMode", SettingsStore.approvalMode(context))
                 put("mode", if (mode == "task") "task" else "chat")
+                SettingsStore.activeWorkspace(context).takeIf { it.isNotBlank() }
+                    ?.let { put("workspace", it) }
+                GithubStore.token(context).takeIf { it.isNotBlank() }
+                    ?.let { put("githubToken", it) }
             }
             OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use {
                 it.write(payload.toString())

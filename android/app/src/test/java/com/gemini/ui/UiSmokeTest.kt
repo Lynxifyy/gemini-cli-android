@@ -3,7 +3,10 @@ package com.gemini.ui
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
@@ -43,6 +46,7 @@ class UiSmokeTest {
         context.getSharedPreferences("gemini_settings", 0).edit().clear().commit()
         ChatStore.clear(context)
         ProfileStore.clear(context)
+        SettingsStore.setSetupComplete(context, true)
         RuntimeState.setRuntime(1234, "test-token")
     }
 
@@ -71,9 +75,20 @@ class UiSmokeTest {
     }
 
     @Test
+    fun firstRunWizardCanBeSkipped() {
+        SettingsStore.setSetupComplete(RuntimeEnvironment.getApplication(), false)
+        compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithText("Welcome to Gemini").assertExists()
+        compose.onNodeWithText("Skip for now").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Choose your default model").assertExists()
+    }
+
+    @Test
     fun plusButtonOpensImporter() {
         compose.setContent { GeminiApp(actions) }
-        compose.onNodeWithContentDescription("Import a file").performClick()
+        compose.onNodeWithContentDescription("Add").performClick()
+        compose.onNodeWithText("Add file").performClick()
         assert(imported)
     }
 
