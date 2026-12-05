@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const args = (process.env.ZIP_ARGS || '').split(/\s+/).filter(Boolean);
+const cwd = process.env.ZIP_CWD || process.cwd();
 let output = null;
 let recursive = false;
 const inputs = [];
@@ -29,12 +30,12 @@ function add(abs, rel) {
   }
 }
 for (const input of inputs) {
-  const abs = path.resolve(input);
-  const rel = path.relative(process.cwd(), abs) || path.basename(abs);
+  const abs = path.resolve(cwd, input);
+  const rel = path.relative(cwd, abs) || path.basename(abs);
   add(abs, rel);
 }
 zip.generateAsync({ type: 'nodebuffer' }).then((buffer) => {
-  fs.writeFileSync(output, buffer);
+  fs.writeFileSync(path.resolve(cwd, output), buffer);
   console.log(`created ${output} (${buffer.length} bytes)`);
 }).catch((error) => {
   console.error(error && error.stack ? error.stack : String(error));
