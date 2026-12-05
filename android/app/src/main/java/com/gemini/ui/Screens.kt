@@ -22,6 +22,7 @@ import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
+import dev.geminicli.android.ToolEnvironment
 import dev.geminicli.android.UiActions
 import java.io.File
 import java.text.SimpleDateFormat
@@ -348,6 +349,7 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
         Nav(Icons.Outlined.Palette, "Appearance", "Theme and animations") { go("appearance") }
         Nav(Icons.Outlined.Memory, "Model", modelName(model)) { go("model") }
         Nav(Icons.Outlined.Folder, "Workspace files", "Files Gemini can read and edit") { go("workspace") }
+        Nav(Icons.Outlined.Terminal, "Shell & tools", "TMPDIR, PATH and diagnostics") { go("shell") }
         Nav(Icons.Outlined.Lock, "Privacy & safety") { go("privacy") }
         Head("CLI")
         Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") { go("backend") }
@@ -387,6 +389,45 @@ fun ApiKeyScreen(back: () -> Unit) {
             Spacer(Modifier.weight(1f))
             Button({ SettingsStore.setApiKey(context, value.trim()); back() }) { Text("Save") }
         }
+    }
+}
+
+@Composable
+fun ShellToolsScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    val p = LocalPal.current
+    val tmp = ToolEnvironment.tmpDir(context)
+    val bin = ToolEnvironment.binDir(context)
+    val tools = remember { ToolEnvironment.status(context) }
+    Page("Shell & tools", back) {
+        Text(
+            "Shell commands run through /system/bin/sh with the app's private TMPDIR and bundled BusyBox/make on PATH.",
+            color = p.sub,
+            fontSize = 14.sp,
+        )
+        Head("Runtime paths")
+        Item(Icons.Outlined.Folder, "TMPDIR", tmp.absolutePath)
+        Item(Icons.Outlined.Terminal, "Tool bin", bin.absolutePath)
+        Head("Available")
+        tools.filter { it.available }.forEach { tool ->
+            Item(Icons.Outlined.CheckCircle, tool.name, tool.path)
+        }
+        Head("Not bundled")
+        tools.filterNot { it.available }.forEach { tool ->
+            Item(
+                Icons.Outlined.ErrorOutline,
+                tool.name,
+                "Add a package or use the matching Android/CI tool",
+            )
+        }
+        Head("Diagnostic commands")
+        Text(
+            "geminix doctor\ngeminix logs 500\ngeminix crash\ngeminix apk app.apk\ngeminix net\ngeminix props\ngeminix node -e \"console.log(process.version)\"",
+            color = p.text,
+            fontSize = 13.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            modifier = Modifier.padding(12.dp),
+        )
     }
 }
 

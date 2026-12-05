@@ -288,7 +288,7 @@ fun GeminiApp(actions: UiActions) {
         val settingsRoutes = remember {
             setOf(
                 "appearance", "model", "apiKey", "account", "approval", "privacy",
-                "workspace", "backend", "about",
+                "workspace", "shell", "backend", "about",
             )
         }
         BackHandler(enabled = route != "chat") {
@@ -345,6 +345,7 @@ fun GeminiApp(actions: UiActions) {
                 "approval" -> ApprovalScreen(backToSettings)
                 "privacy" -> PrivacyScreen(backToSettings, actions, { clearChats() })
                 "workspace" -> WorkspaceScreen(backToSettings, actions)
+                "shell" -> ShellToolsScreen(backToSettings)
                 "backend" -> BackendScreen(backToSettings, state)
                 else -> AboutScreen(backToSettings, actions)
             }

@@ -11,6 +11,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const os = require('node:os');
+const vm = require('node:vm');
 const { Worker } = require('node:worker_threads');
 const { Readable, Writable } = require('node:stream');
 const { File } = require('node:buffer');
@@ -36,6 +38,18 @@ ensureDir(CONFIG.home);
 ensureDir(CONFIG.geminiHome);
 ensureDir(CONFIG.tmp);
 ensureDir(CONFIG.cache);
+// Android has no /tmp. Keep Node's tmpdir on the app-private writable path,
+// and expose the bundled BusyBox/make bin directory to every shell command.
+if (CONFIG.tmp) {
+  os.tmpdir = () => CONFIG.tmp;
+  process.env.TMPDIR = CONFIG.tmp;
+  process.env.TMP = CONFIG.tmp;
+  process.env.TEMP = CONFIG.tmp;
+}
+if (CONFIG.path) process.env.PATH = CONFIG.path;
+if (CONFIG.tools) process.env.GEMINI_TOOLS_BIN = CONFIG.tools;
+process.env.GEMINI_NODE_PORT = String(CONFIG.port);
+process.env.GEMINI_NODE_TOKEN = CONFIG.token;
 // clipboardy refuses to load on Android without a Termux marker.
 // The WebView owns clipboard access; let the module load harmlessly.
 if (!process.env.TERMUX_VERSION) process.env.TERMUX_VERSION = '0';
@@ -421,6 +435,8 @@ function handleChat(req, res) {
           geminiHome: CONFIG.geminiHome,
           home: CONFIG.home,
           tmp: CONFIG.tmp,
+          path: CONFIG.path,
+          tools: CONFIG.tools,
         },
       });
       activeChat = worker;
@@ -524,6 +540,7 @@ const server = http.createServer(async (req, res) => {
     url.pathname === '/config' ||
     url.pathname === '/chat' ||
     url.pathname === '/restart' ||
+    url.pathname === '/tool/node' ||
     url.pathname === '/exit';
 
   if (isApi && !authorized(req, url)) {
@@ -598,6 +615,77 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/chat' && req.method === 'POST') {
     handleChat(req, res);
+    return;
+  }
+
+  if (url.pathname === '/tool/node') {
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { ok: false, error: 'POST required' });
+      return;
+    }
+    readBody(req, 2 * 1024 * 1024)
+      .then((code) => {
+        let output = '';
+        let failure = '';
+        const capture = (...args) => {
+          output +=
+            args
+              .map((value) => {
+                if (typeof value === 'string') return value;
+                try {
+                  return JSON.stringify(value);
+                } catch {
+                  return String(value);
+                }
+              })
+              .join(' ') + '\n';
+        };
+        const sandbox = {
+          console: {
+            log: capture,
+            info: capture,
+            warn: capture,
+            error: capture,
+          },
+          require,
+          process: {
+            env: process.env,
+            argv: ['node'],
+            cwd: () => process.cwd(),
+            platform: process.platform,
+            version: process.version,
+            exit: () => {},
+          },
+          Buffer,
+          setTimeout,
+          clearTimeout,
+          setInterval,
+          clearInterval,
+          URL,
+          URLSearchParams,
+          TextEncoder,
+          TextDecoder,
+          globalThis: undefined,
+        };
+        sandbox.globalThis = sandbox;
+        try {
+          const result = vm.runInNewContext(code, sandbox, {
+            filename: 'gemini-node-eval.js',
+            timeout: 30000,
+          });
+          if (result !== undefined) capture(result);
+        } catch (error) {
+          failure = error && error.stack ? error.stack : String(error);
+        }
+        res.writeHead(failure ? 500 : 200, {
+          'content-type': 'text/plain; charset=utf-8',
+          'cache-control': 'no-store',
+        });
+        res.end(output + failure);
+      })
+      .catch((error) =>
+        sendJson(res, 400, { ok: false, error: String(error) }),
+      );
     return;
   }
 

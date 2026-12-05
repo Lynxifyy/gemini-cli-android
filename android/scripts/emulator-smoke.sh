@@ -64,4 +64,20 @@ if grep -q "FATAL EXCEPTION" logcat.txt; then
   grep -A20 "FATAL EXCEPTION" logcat.txt || true
   exit 1
 fi
+# The app installs BusyBox and GNU make into its private files directory.
+# Run them through run-as to verify the native binaries and their libraries.
+adb shell run-as dev.geminicli.android.debug sh -c '
+  cd files/tools/bin || exit 1
+  export LD_LIBRARY_PATH=../lib
+  export PATH="$PWD:/system/bin:/system/xbin"
+  export GEMINI_TOOLS_BIN="$PWD"
+  ./busybox --list >/dev/null || exit 1
+  test "$(./busybox awk "BEGIN{print 6*7}")" = "42" || exit 1
+  ./make --version | head -1 || exit 1
+  ./geminix doctor
+' > tool-smoke.txt 2>&1 || {
+  echo "Bundled shell tools failed" >&2
+  cat tool-smoke.txt >&2
+  exit 1
+}
 echo "Emulator smoke passed"

@@ -2,9 +2,18 @@
 
 // Runs one headless Gemini CLI turn and streams its JSONL events to the app.
 const { parentPort, workerData } = require('node:worker_threads');
+const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 
 const data = workerData || {};
+if (data.tmp) {
+  os.tmpdir = () => data.tmp;
+  process.env.TMPDIR = data.tmp;
+  process.env.TMP = data.tmp;
+  process.env.TEMP = data.tmp;
+}
+if (data.path) process.env.PATH = data.path;
+if (data.tools) process.env.GEMINI_TOOLS_BIN = data.tools;
 const post = (stream, chunk) => {
   try {
     parentPort.postMessage({ stream, data: String(chunk) });

@@ -89,6 +89,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
 
     private void bootRuntime() {
         try {
+            ToolEnvironment.INSTANCE.prepare(this);
             File files = getFilesDir();
             File project = new File(files, PROJECT_ASSET);
             syncProject(project);
@@ -99,7 +100,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             File workspace = new File(files, "workspace");
             File home = new File(files, "home");
             File geminiHome = new File(files, "gemini");
-            File tmp = new File(getCacheDir(), "tmp");
+            File tmp = new File(geminiHome, ".gemini/tmp/workspace");
             mkdirs(workspace);
             mkdirs(home);
             mkdirs(geminiHome);
@@ -112,6 +113,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
 
             int port = findFreePort();
             String token = randomToken();
+            ToolEnvironment.INSTANCE.setRuntimeEnv(port, token);
             writeConfig(project, port, token, workspace, home, geminiHome, tmp,
                     apiKey, model, approvalMode);
 
@@ -218,6 +220,9 @@ public class MainActivity extends ComponentActivity implements UiActions {
         config.put("geminiHome", geminiHome.getAbsolutePath());
         config.put("tmp", tmp.getAbsolutePath());
         config.put("cache", tmp.getAbsolutePath());
+        config.put("path", ToolEnvironment.INSTANCE.binDir(this).getAbsolutePath()
+                + ":/system/bin:/system/xbin:/vendor/bin:/product/bin");
+        config.put("tools", ToolEnvironment.INSTANCE.binDir(this).getAbsolutePath());
         config.put("apiKey", apiKey);
         config.put("model", model);
         config.put("approvalMode", approvalMode);
