@@ -26,6 +26,10 @@ if [ "$installed" != "1" ]; then
   exit 1
 fi
 
+# The first-run wizard is covered by JVM UI tests; mark setup complete so this
+# smoke test exercises the chat home and runtime directly.
+adb shell run-as dev.geminicli.android.debug sh -c "mkdir -p shared_prefs && printf '%s' '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?><map><boolean name=\"setupComplete\" value=\"true\" /></map>' > shared_prefs/gemini_settings.xml" || true
+
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put global window_animation_scale 0 || true
 adb shell settings put global transition_animation_scale 0 || true
@@ -76,6 +80,8 @@ export TMPDIR=/data/user/0/dev.geminicli.android.debug/files/gemini/.gemini/tmp/
 ./busybox --list >/dev/null || exit 1
 test "$(./busybox awk "BEGIN{print 6*7}")" = "42" || exit 1
 ./make --version | head -1 || exit 1
+test -x ./rustterm || exit 1
+./rustterm --command 'echo rustterm-ok' --cwd "$PWD" --timeout 10 | grep -q 'rustterm-ok' || exit 1
 CONFIG=/data/user/0/dev.geminicli.android.debug/files/nodejs-project/config.json
 export GEMINI_NODE_PORT="$(sed -n 's/.*"port":\([0-9][0-9]*\).*/\1/p' "$CONFIG" | head -1)"
 export GEMINI_NODE_TOKEN="$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$CONFIG" | head -1)"
