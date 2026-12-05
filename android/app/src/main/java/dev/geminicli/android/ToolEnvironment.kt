@@ -164,7 +164,7 @@ object ToolEnvironment {
                   [ "${'$'}arg" = "--stdin" ] && INPUT="${'$'}(mktemp)"
                 done
                 [ -n "${'$'}INPUT" ] && cat > "${'$'}INPUT"
-                printf '%s\n' "${'$'}@" > "${'$'}ARGS"
+                printf '%s\n' "${command}" "${'$'}@" > "${'$'}ARGS"
                 printf "process.env.CODEINTEL_ARGS_FILE='%s'; process.env.CODEINTEL_CWD='%s'; process.env.GEMINI_CODEINTEL_ROOT='%s'; process.env.CODEINTEL_STDIN_FILE='%s';\n" "${'$'}ARGS" "${'$'}PWD" "${'$'}ROOT" "${'$'}INPUT" > "${'$'}BODY"
                 cat "${'$'}ROOT/codeintel.js" >> "${'$'}BODY"
                 "${'$'}BIN/node" "${'$'}BODY"
