@@ -42,11 +42,8 @@ rm -f ui.xml
 for _ in $(seq 1 24); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
-  if grep -q "Where should we start?" ui.xml 2>/dev/null; then
+  if grep -q 'text="Chat"' ui.xml 2>/dev/null && grep -q 'text="Gemini"' ui.xml 2>/dev/null; then
     break
-  fi
-  if grep -q "isn't responding" ui.xml 2>/dev/null; then
-    adb shell input tap 540 1059 || true
   fi
   sleep 5
 done
@@ -54,7 +51,7 @@ done
 adb exec-out screencap -p > screenshot.png || true
 adb logcat -d > logcat.txt || true
 
-if ! grep -q "Where should we start?" ui.xml 2>/dev/null; then
+if ! grep -q 'text="Chat"' ui.xml 2>/dev/null || ! grep -q 'text="Gemini"' ui.xml 2>/dev/null; then
   echo "The Compose chat home did not render" >&2
   cat ui.xml || true
   exit 1
