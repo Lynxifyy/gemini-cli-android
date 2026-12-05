@@ -67,11 +67,11 @@ jobs:
           ANDROID_I_WANT_MY_TCG: yes
         with:
           api-level: 30
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_2
           disable-animations: false
-          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 4096 -cores 4
           script: bash android/scripts/emulator-smoke.sh
 
       - name: Upload smoke artifacts
