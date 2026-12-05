@@ -28,7 +28,8 @@ fi
 
 # The first-run wizard is covered by JVM UI tests; mark setup complete so this
 # smoke test exercises the chat home and runtime directly.
-adb shell run-as dev.geminicli.android.debug sh -c "mkdir -p shared_prefs && printf '%s' '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?><map><boolean name=\"setupComplete\" value=\"true\" /></map>' > shared_prefs/gemini_settings.xml" || true
+adb shell run-as dev.geminicli.android.debug mkdir -p shared_prefs || true
+printf '%s' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="setupComplete" value="true" /></map>' | adb shell run-as dev.geminicli.android.debug tee shared_prefs/gemini_settings.xml >/dev/null || true
 
 adb shell settings put global hide_error_dialogs 1 || true
 adb shell settings put global window_animation_scale 0 || true
