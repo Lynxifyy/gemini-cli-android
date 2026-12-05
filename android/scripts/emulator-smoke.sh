@@ -45,6 +45,9 @@ for _ in $(seq 1 24); do
   if grep -q 'text="Chat"' ui.xml 2>/dev/null && grep -q 'text="Gemini"' ui.xml 2>/dev/null; then
     break
   fi
+  if grep -q "isn't responding" ui.xml 2>/dev/null; then
+    adb shell input tap 540 1059 || true
+  fi
   sleep 5
 done
 
