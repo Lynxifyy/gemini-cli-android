@@ -87,7 +87,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             File files = getFilesDir();
             File project = new File(files, PROJECT_ASSET);
             syncProject(project);
-            File mainScript = new File(project, "main.js");
+            File mainScript = new File(project, "bootstrap.js");
             Log.i(TAG, "Runtime script: " + mainScript + " file=" + mainScript.isFile()
                     + " length=" + mainScript.length());
 
@@ -116,7 +116,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             }
 
             String[] nodeArgs = new String[]{"node", "--max-old-space-size=768",
-                    new File(project, "main.js").getAbsolutePath()};
+                    new File(project, "bootstrap.js").getAbsolutePath()};
             Thread runtime = new Thread(() -> NodeRunner.startNode(nodeArgs), "gemini-node");
             runtime.start();
 
@@ -142,6 +142,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
         deleteRecursively(project);
         mkdirs(project);
         copyAssetTree(getAssets(), PROJECT_ASSET, project);
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/bootstrap.js",
+                new File(project, "bootstrap.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/main.js",
                 new File(project, "main.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/intl-shim.js",
@@ -152,7 +154,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
     }
 
     private static boolean criticalAssetsPresent(File project) {
-        return isFile(new File(project, "main.js"), 1000)
+        return isFile(new File(project, "bootstrap.js"), 500)
+                && isFile(new File(project, "main.js"), 1000)
                 && isFile(new File(project, "intl-shim.js"), 1000)
                 && isFile(new File(project, "chat-worker.js"), 1000)
                 && isFile(new File(project, "bundle/gemini.js"), 1000);

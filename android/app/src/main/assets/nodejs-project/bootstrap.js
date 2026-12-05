@@ -1,0 +1,50 @@
+'use strict';
+
+// nodejs-mobile's x86_64 libnode can throw "Index out of range" from
+// fs.readFileSync when the file is larger than one read. Read the entry script
+// and any later scripts through an explicit chunk loop instead.
+const fs = require('node:fs');
+const path = require('node:path');
+const Module = require('node:module');
+
+const originalReadFileSync = fs.readFileSync;
+
+function readChunks(file, options) {
+  const encoding =
+    typeof options === 'string' ? options : options && options.encoding;
+  const fd = fs.openSync(file, 'r');
+  const chunks = [];
+  const buffer = Buffer.allocUnsafe(65536);
+  let total = 0;
+  try {
+    for (;;) {
+      const read = fs.readSync(fd, buffer, 0, buffer.length, null);
+      if (read <= 0) break;
+      chunks.push(Buffer.from(buffer.subarray(0, read)));
+      total += read;
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  const data = Buffer.concat(chunks, total);
+  return encoding ? data.toString(encoding) : data;
+}
+
+fs.readFileSync = function readFileSync(file, options) {
+  try {
+    return originalReadFileSync.apply(fs, arguments);
+  } catch (error) {
+    if (error && error.code === 'ERR_OUT_OF_RANGE') {
+      console.error('[bootstrap] fs.readFileSync fallback for', String(file));
+      return readChunks(file, options);
+    }
+    throw error;
+  }
+};
+
+const entry = path.join(__dirname, 'main.js');
+const source = readChunks(entry, 'utf8');
+const loaded = new Module(entry, module);
+loaded.filename = entry;
+loaded.paths = Module._nodeModulePaths(__dirname);
+loaded._compile(source, entry);
