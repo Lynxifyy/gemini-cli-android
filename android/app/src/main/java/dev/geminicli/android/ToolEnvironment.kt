@@ -220,11 +220,17 @@ object ToolEnvironment {
               CODE="${'$'}(cat)"
             fi
             BODY="${'$'}(mktemp)"
+            OUT="${'$'}(mktemp)"
             printf '%s' "${'$'}CODE" > "${'$'}BODY"
-            "${'$'}BIN/busybox" wget -q -O - --post-file="${'$'}BODY" \
+            "${'$'}BIN/busybox" wget -q -O "${'$'}OUT" --post-file="${'$'}BODY" \
               "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN&check=${'$'}CHECK"
             RC=${'$'}?
-            rm -f "${'$'}BODY"
+            STATUS="${'$'}("${'$'}BIN/sed" -n 's/^__GEMINI_NODE_EXIT__://p' "${'$'}OUT" | tail -1)"
+            "${'$'}BIN/sed" '/^__GEMINI_NODE_EXIT__:/d' "${'$'}OUT"
+            rm -f "${'$'}BODY" "${'$'}OUT"
+            if [ -n "${'$'}STATUS" ]; then
+              exit "${'$'}STATUS"
+            fi
             exit ${'$'}RC
             """.trimIndent() + "\n",
         )

@@ -701,11 +701,12 @@ const server = http.createServer(async (req, res) => {
         } catch (error) {
           failure = error && error.stack ? error.stack : String(error);
         }
-        res.writeHead(failure || sandbox.process.exitCode ? 500 : 200, {
+        const status = failure || sandbox.process.exitCode ? 1 : 0;
+        res.writeHead(200, {
           'content-type': 'text/plain; charset=utf-8',
           'cache-control': 'no-store',
         });
-        res.end(output + failure);
+        res.end(`${output}${failure}\n__GEMINI_NODE_EXIT__:${status}\n`);
       })
       .catch((error) =>
         sendJson(res, 400, { ok: false, error: String(error) }),
