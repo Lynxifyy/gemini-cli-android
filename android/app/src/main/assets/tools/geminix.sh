@@ -15,6 +15,11 @@ geminix - Android/Gemini diagnostics
   geminix env               Print shell environment
   geminix logs [lines]      Dump recent logcat (default 300 lines)
   geminix crash             Dump the crash log buffer
+  geminix anr               Show recent ANR events
+  geminix mem [PKG]         Show memory info (default this app)
+  geminix battery           Show battery and power diagnostics
+  geminix activity          Show activity/task state
+  geminix gfx [PKG]         Show frame timing statistics
   geminix apk FILE          List APK entries and manifest strings
   geminix unzip FILE [DIR]  Extract a zip archive
   geminix tar FILE [DIR]    Extract a tar archive
@@ -53,6 +58,21 @@ case "$1" in
   env) env | sort ;;
   logs) shift; exec logcat -d -t "${1:-300}" -v threadtime ;;
   crash) exec logcat -d -b crash -v threadtime ;;
+  anr)
+    logcat -d -b events -v threadtime | grep -E 'am_anr|am_crash|am_proc_died' | tail -80
+    ;;
+  mem)
+    shift
+    pkg="${1:-dev.geminicli.android}"
+    dumpsys meminfo "$pkg" 2>&1 | head -120
+    ;;
+  battery) dumpsys battery 2>&1 | head -80 ;;
+  activity) dumpsys activity activities 2>&1 | head -160 ;;
+  gfx)
+    shift
+    pkg="${1:-dev.geminicli.android}"
+    dumpsys gfxinfo "$pkg" 2>&1 | head -120
+    ;;
   apk)
     shift
     [ -n "$1" ] || { echo "usage: geminix apk FILE" >&2; exit 2; }

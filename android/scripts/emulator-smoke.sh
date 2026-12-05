@@ -75,6 +75,12 @@ export TMPDIR=/data/user/0/dev.geminicli.android.debug/files/gemini/.gemini/tmp/
 ./busybox --list >/dev/null || exit 1
 test "$(./busybox awk "BEGIN{print 6*7}")" = "42" || exit 1
 ./make --version | head -1 || exit 1
+CONFIG=/data/user/0/dev.geminicli.android.debug/files/nodejs-project/config.json
+export GEMINI_NODE_PORT="$(sed -n 's/.*"port":\([0-9][0-9]*\).*/\1/p' "$CONFIG" | head -1)"
+export GEMINI_NODE_TOKEN="$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$CONFIG" | head -1)"
+test -n "$GEMINI_NODE_PORT" || exit 1
+test -n "$GEMINI_NODE_TOKEN" || exit 1
+test "$(./node -e 'console.log(6*7)')" = "42" || exit 1
 ./geminix doctor
 TOOL_EOF
 adb shell run-as dev.geminicli.android.debug /system/bin/sh -s < tool-smoke.sh > tool-smoke.txt 2>&1 || {
