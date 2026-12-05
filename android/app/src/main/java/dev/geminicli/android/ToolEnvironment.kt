@@ -172,7 +172,7 @@ object ToolEnvironment {
         }
         writeScript(
             File(bin, "zip"),
-            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nZIP_ARGS=\"\$*\" exec \"\$BIN/node\" -e \"\$(cat \"\$BIN/zip.js\")\"\n",
+            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nCODE=\"\$(cat \"\$BIN/zip.js\")\"\nCODE=\"process.env.ZIP_ARGS = \\\"\$*\\\"; \$CODE\"\nexec \"\$BIN/node\" -e \"\$CODE\"\n",
         )
         setenv("GEMINI_JSZIP", File(bin, "jszip.min.js").absolutePath)
         val geminix = File(bin, "geminix")

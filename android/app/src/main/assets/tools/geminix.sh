@@ -125,7 +125,7 @@ case "$1" in
   json)
     shift
     if [ -n "$1" ]; then
-      JSON_FILE="$1" exec "$BIN/node" -e "const fs=require('node:fs');console.log(JSON.stringify(JSON.parse(fs.readFileSync(process.env.JSON_FILE,'utf8')),null,2))"
+      exec "$BIN/node" -e "const fs=require('node:fs');console.log(JSON.stringify(JSON.parse(fs.readFileSync('$1','utf8')),null,2))"
     else
       exec "$BIN/node" -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.stringify(JSON.parse(s),null,2)))"
     fi
