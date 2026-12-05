@@ -26,6 +26,10 @@ if [ "$installed" != "1" ]; then
   exit 1
 fi
 
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put global window_animation_scale 0 || true
+adb shell settings put global transition_animation_scale 0 || true
+adb shell settings put global animator_duration_scale 0 || true
 adb shell wm dismiss-keyguard || true
 for _ in $(seq 1 5); do
   if adb shell am start -W -n "$COMPONENT"; then
@@ -40,6 +44,10 @@ for _ in $(seq 1 24); do
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
   if grep -q "Where should we start?" ui.xml 2>/dev/null; then
     break
+  fi
+  if grep -q "isn't responding" ui.xml 2>/dev/null; then
+    adb shell input tap 540 1059 || true
+    adb shell input keyevent 4 || true
   fi
   sleep 5
 done
