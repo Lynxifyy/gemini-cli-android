@@ -8,6 +8,30 @@ const path = require('node:path');
 const Module = require('node:module');
 
 const originalReadFileSync = fs.readFileSync;
+const originalBufferToString = Buffer.prototype.toString;
+
+// The x86_64 nodejs-mobile build throws on Buffer.toString for larger buffers.
+// Decode those buffers in small slices instead.
+Buffer.prototype.toString = function toString(encoding, start, end) {
+  try {
+    return originalBufferToString.call(this, encoding, start, end);
+  } catch (error) {
+    if (!error || error.code !== 'ERR_OUT_OF_RANGE' || this.length < 4096) {
+      throw error;
+    }
+    const from = start || 0;
+    const to = end === undefined ? this.length : end;
+    console.error('[bootstrap] Buffer.toString fallback length', this.length);
+    let text = '';
+    for (let offset = from; offset < to; offset += 2048) {
+      text += originalBufferToString.call(
+        this.subarray(offset, Math.min(offset + 2048, to)),
+        encoding,
+      );
+    }
+    return text;
+  }
+};
 
 function readChunks(file, options) {
   const encoding =
