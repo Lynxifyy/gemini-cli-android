@@ -624,7 +624,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     readBody(req, 2 * 1024 * 1024)
-      .then((code) => {
+      .then(async (code) => {
         let output = '';
         let failure = '';
         const capture = (...args) => {
@@ -661,6 +661,9 @@ const server = http.createServer(async (req, res) => {
           clearTimeout,
           setInterval,
           clearInterval,
+          setImmediate,
+          clearImmediate,
+          queueMicrotask,
           URL,
           URLSearchParams,
           TextEncoder,
@@ -669,10 +672,13 @@ const server = http.createServer(async (req, res) => {
         };
         sandbox.globalThis = sandbox;
         try {
-          const result = vm.runInNewContext(code, sandbox, {
+          let result = vm.runInNewContext(code, sandbox, {
             filename: 'gemini-node-eval.js',
             timeout: 30000,
           });
+          if (result && typeof result.then === 'function') {
+            result = await result;
+          }
           if (result !== undefined) capture(result);
         } catch (error) {
           failure = error && error.stack ? error.stack : String(error);

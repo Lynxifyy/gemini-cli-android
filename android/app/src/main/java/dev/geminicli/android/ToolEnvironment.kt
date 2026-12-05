@@ -161,6 +161,20 @@ object ToolEnvironment {
             exit ${'$'}RC
             """.trimIndent() + "\n",
         )
+        listOf("jszip.min.js", "zip.js").forEach { name ->
+            try {
+                context.assets.open("$ASSET_ROOT/$name").use { input ->
+                    FileOutputStream(File(bin, name)).use { output -> copy(input, output) }
+                }
+            } catch (error: IOException) {
+                Log.w(TAG, "Could not install $name", error)
+            }
+        }
+        writeScript(
+            File(bin, "zip"),
+            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nZIP_ARGS=\"\$*\" exec \"\$BIN/node\" -e \"\$(cat \"\$BIN/zip.js\")\"\n",
+        )
+        setenv("GEMINI_JSZIP", File(bin, "jszip.min.js").absolutePath)
         val geminix = File(bin, "geminix")
         try {
             context.assets.open("$ASSET_ROOT/geminix.sh").use { input ->

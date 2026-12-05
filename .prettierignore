@@ -30,3 +30,5 @@ packages/vscode-ide-companion/NOTICES.txt
 android/app/src/main/assets/nodejs-project/web/vendor/
 android/app/src/main/assets/nodejs-project/bundle/
 android/app/libnode/
+
+android/app/src/main/assets/tools/**

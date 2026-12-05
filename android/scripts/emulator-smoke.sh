@@ -71,6 +71,7 @@ cd /data/user/0/dev.geminicli.android.debug/files/tools/bin || exit 1
 export LD_LIBRARY_PATH=../lib
 export PATH="$PWD:/system/bin:/system/xbin"
 export GEMINI_TOOLS_BIN="$PWD"
+export GEMINI_JSZIP="$PWD/jszip.min.js"
 export TMPDIR=/data/user/0/dev.geminicli.android.debug/files/gemini/.gemini/tmp/workspace
 ./busybox --list >/dev/null || exit 1
 test "$(./busybox awk "BEGIN{print 6*7}")" = "42" || exit 1
@@ -81,6 +82,10 @@ export GEMINI_NODE_TOKEN="$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$CONFIG" | 
 test -n "$GEMINI_NODE_PORT" || exit 1
 test -n "$GEMINI_NODE_TOKEN" || exit 1
 test "$(./node -e 'console.log(6*7)')" = "42" || exit 1
+echo zip-smoke > zip-input.txt
+./zip -r zip-out.zip zip-input.txt || exit 1
+./unzip -l zip-out.zip | grep -q zip-input.txt || exit 1
+rm -f zip-input.txt zip-out.zip
 ./geminix doctor
 TOOL_EOF
 adb shell run-as dev.geminicli.android.debug /system/bin/sh -s < tool-smoke.sh > tool-smoke.txt 2>&1 || {
