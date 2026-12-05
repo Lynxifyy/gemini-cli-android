@@ -87,6 +87,9 @@ public class MainActivity extends ComponentActivity implements UiActions {
             File files = getFilesDir();
             File project = new File(files, PROJECT_ASSET);
             syncProject(project);
+            File mainScript = new File(project, "main.js");
+            Log.i(TAG, "Runtime script: " + mainScript + " file=" + mainScript.isFile()
+                    + " length=" + mainScript.length());
 
             File workspace = new File(files, "workspace");
             File home = new File(files, "home");
@@ -133,13 +136,43 @@ public class MainActivity extends ComponentActivity implements UiActions {
     private void syncProject(File project) throws IOException {
         String marker = readMarker(project);
         String expected = BuildConfig.VERSION_NAME + ":" + BuildConfig.VERSION_CODE;
-        if (expected.equals(marker)) {
+        if (expected.equals(marker) && criticalAssetsPresent(project)) {
             return;
         }
         deleteRecursively(project);
         mkdirs(project);
         copyAssetTree(getAssets(), PROJECT_ASSET, project);
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/main.js",
+                new File(project, "main.js"));
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/intl-shim.js",
+                new File(project, "intl-shim.js"));
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/chat-worker.js",
+                new File(project, "chat-worker.js"));
         writeText(new File(project, ".bundle-version"), expected);
+    }
+
+    private static boolean criticalAssetsPresent(File project) {
+        return isFile(new File(project, "main.js"), 1000)
+                && isFile(new File(project, "intl-shim.js"), 1000)
+                && isFile(new File(project, "chat-worker.js"), 1000)
+                && isFile(new File(project, "bundle/gemini.js"), 1000);
+    }
+
+    private static boolean isFile(File file, long minimumLength) {
+        return file.isFile() && file.length() >= minimumLength;
+    }
+
+    private static void copyAssetFile(AssetManager assets, String assetPath, File target)
+            throws IOException {
+        deleteRecursively(target);
+        File parent = target.getParentFile();
+        if (parent != null) {
+            mkdirs(parent);
+        }
+        try (InputStream in = new BufferedInputStream(assets.open(assetPath));
+             OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
+            copy(in, out);
+        }
     }
 
     private static String readMarker(File project) {
