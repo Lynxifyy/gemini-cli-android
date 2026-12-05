@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.ComposeView;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -115,8 +116,9 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 runtimeToken = token;
             }
 
-            String[] nodeArgs = new String[]{"node", "--max-old-space-size=768",
-                    new File(project, "bootstrap.js").getAbsolutePath()};
+            String bootstrap = readAssetText(getAssets(), PROJECT_ASSET + "/bootstrap.js");
+            String[] nodeArgs = new String[]{"node", "--max-old-space-size=768", "-e",
+                    bootstrap, project.getAbsolutePath()};
             Thread runtime = new Thread(() -> NodeRunner.startNode(nodeArgs), "gemini-node");
             runtime.start();
 
@@ -163,6 +165,15 @@ public class MainActivity extends ComponentActivity implements UiActions {
 
     private static boolean isFile(File file, long minimumLength) {
         return file.isFile() && file.length() >= minimumLength;
+    }
+
+    private static String readAssetText(AssetManager assets, String assetPath)
+            throws IOException {
+        try (InputStream in = new BufferedInputStream(assets.open(assetPath));
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            copy(in, out);
+            return out.toString(StandardCharsets.UTF_8.name());
+        }
     }
 
     private static void copyAssetFile(AssetManager assets, String assetPath, File target)

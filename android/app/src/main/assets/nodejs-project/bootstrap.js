@@ -42,9 +42,10 @@ fs.readFileSync = function readFileSync(file, options) {
   }
 };
 
-const entry = path.join(__dirname, 'main.js');
+const root = process.argv[1] || __dirname;
+const entry = path.join(root, 'main.js');
 const source = readChunks(entry, 'utf8');
 const loaded = new Module(entry, module);
 loaded.filename = entry;
-loaded.paths = Module._nodeModulePaths(__dirname);
+loaded.paths = Module._nodeModulePaths(root);
 loaded._compile(source, entry);
