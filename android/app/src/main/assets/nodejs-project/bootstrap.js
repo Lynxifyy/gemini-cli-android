@@ -10,27 +10,53 @@ const Module = require('node:module');
 const originalReadFileSync = fs.readFileSync;
 const originalBufferToString = Buffer.prototype.toString;
 
-// The x86_64 nodejs-mobile build throws on Buffer.toString for larger buffers.
-// Decode those buffers in small slices instead.
-Buffer.prototype.toString = function toString(encoding, start, end) {
-  try {
-    return originalBufferToString.call(this, encoding, start, end);
-  } catch (error) {
-    if (!error || error.code !== 'ERR_OUT_OF_RANGE' || this.length < 4096) {
-      throw error;
-    }
-    const from = start || 0;
-    const to = end === undefined ? this.length : end;
-    console.error('[bootstrap] Buffer.toString fallback length', this.length);
-    let text = '';
-    for (let offset = from; offset < to; offset += 2048) {
-      text += originalBufferToString.call(
-        this.subarray(offset, Math.min(offset + 2048, to)),
-        encoding,
+function decodeUtf8(view, from, to) {
+  const out = [];
+  let index = from;
+  while (index < to) {
+    const first = view[index++];
+    if (first < 0x80) {
+      out.push(String.fromCharCode(first));
+    } else if (first < 0xe0 && index < to) {
+      const second = view[index++];
+      out.push(String.fromCharCode(((first & 0x1f) << 6) | (second & 0x3f)));
+    } else if (first < 0xf0 && index + 1 < to) {
+      const second = view[index++];
+      const third = view[index++];
+      out.push(
+        String.fromCharCode(
+          ((first & 0x0f) << 12) | ((second & 0x3f) << 6) | (third & 0x3f),
+        ),
       );
+    } else if (first < 0xf8 && index + 2 < to) {
+      const second = view[index++];
+      const third = view[index++];
+      const fourth = view[index++];
+      out.push(
+        String.fromCodePoint(
+          ((first & 0x07) << 18) |
+            ((second & 0x3f) << 12) |
+            ((third & 0x3f) << 6) |
+            (fourth & 0x3f),
+        ),
+      );
+    } else {
+      out.push('\uFFFD');
     }
-    return text;
   }
+  return out.join('');
+}
+
+// The x86_64 nodejs-mobile build throws from the native UTF-8 slice on larger
+// buffers. Decode UTF-8 in JavaScript instead.
+Buffer.prototype.toString = function toString(encoding, start, end) {
+  const label = encoding || 'utf8';
+  if (/^utf-?8$/i.test(String(label))) {
+    const from = start || 0;
+    const to = end === undefined ? this.length : Math.min(end, this.length);
+    return decodeUtf8(this, from, to);
+  }
+  return originalBufferToString.call(this, encoding, start, end);
 };
 
 function readChunks(file, options) {
