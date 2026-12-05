@@ -47,7 +47,6 @@ for _ in $(seq 1 24); do
   fi
   if grep -q "isn't responding" ui.xml 2>/dev/null; then
     adb shell input tap 540 1059 || true
-    adb shell input keyevent 4 || true
   fi
   sleep 5
 done
