@@ -88,6 +88,12 @@ export GEMINI_NODE_PORT="$(sed -n 's/.*"port":\([0-9][0-9]*\).*/\1/p' "$CONFIG" 
 export GEMINI_NODE_TOKEN="$(sed -n 's/.*"token":"\([^"]*\)".*/\1/p' "$CONFIG" | head -1)"
 test -n "$GEMINI_NODE_PORT" || exit 1
 test -n "$GEMINI_NODE_TOKEN" || exit 1
+for _ in $(seq 1 40); do
+  if [ "$(./node -e 'console.log(42)' 2>/dev/null)" = "42" ]; then
+    break
+  fi
+  sleep 3
+done
 test "$(./node -e 'console.log(6*7)')" = "42" || exit 1
 echo zip-smoke > zip-input.txt
 ./zip -r zip-out.zip zip-input.txt || exit 1
