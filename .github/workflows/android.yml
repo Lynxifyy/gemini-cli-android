@@ -120,6 +120,10 @@ jobs:
           GEMINI_ANDROID_STORE_PASSWORD: ${{ secrets.GEMINI_ANDROID_STORE_PASSWORD }}
           GEMINI_ANDROID_KEY_ALIAS: ${{ secrets.GEMINI_ANDROID_KEY_ALIAS }}
           GEMINI_ANDROID_KEY_PASSWORD: ${{ secrets.GEMINI_ANDROID_KEY_PASSWORD }}
+          GEMINI_GITHUB_APP_CLIENT_ID: ${{ secrets.GEMINI_GITHUB_APP_CLIENT_ID }}
+          GEMINI_GITHUB_APP_CLIENT_SECRET: ${{ secrets.GEMINI_GITHUB_APP_CLIENT_SECRET }}
+          GEMINI_GITHUB_APP_SLUG: ${{ secrets.GEMINI_GITHUB_APP_SLUG }}
+          GEMINI_GITHUB_APP_REDIRECT_URI: ${{ secrets.GEMINI_GITHUB_APP_REDIRECT_URI }}
         run: ./gradlew :app:assembleRelease --console=plain
 
       - name: Name release asset
