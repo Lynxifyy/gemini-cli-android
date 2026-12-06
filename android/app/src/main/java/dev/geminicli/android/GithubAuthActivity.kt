@@ -141,7 +141,17 @@ class GithubAuthActivity : ComponentActivity() {
             fail(uri.getQueryParameter("error_description") ?: error)
             return true
         }
-        if (uri.getQueryParameter("state") != oauthState) {
+        val state = uri.getQueryParameter("state")
+        val installationId = uri.getQueryParameter("installation_id")
+        val setupAction = uri.getQueryParameter("setup_action")
+        val installCallback = !installationId.isNullOrBlank() &&
+            (setupAction == "install" || setupAction == "update")
+        if (!state.isNullOrBlank()) {
+            if (state != oauthState) {
+                fail("The GitHub sign-in response did not match this request")
+                return true
+            }
+        } else if (!installCallback) {
             fail("The GitHub sign-in response did not match this request")
             return true
         }
@@ -196,7 +206,7 @@ class GithubAuthActivity : ComponentActivity() {
                     json.optString("refresh_token"),
                     json.optLong("expires_in", 0L) * 1000L + System.currentTimeMillis(),
                 )
-                val install = GithubAppConfig.installUrl()
+                val install = GithubAppConfig.installUrl(oauthState)
                 val needsInstall = install.isNotBlank() && GithubStore.installationCount(token) == 0
                 runOnUiThread {
                     if (needsInstall) {

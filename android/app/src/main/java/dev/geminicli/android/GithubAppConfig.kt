@@ -18,16 +18,23 @@ object GithubAppConfig {
             "&redirect_uri=$redirect&state=$encodedState"
     }
 
-    fun installUrl(): String =
-        slug().takeIf { it.isNotBlank() }?.let { "https://github.com/apps/$it/installations/new" }.orEmpty()
+    fun installUrl(state: String? = null): String {
+        val base = slug().takeIf { it.isNotBlank() }
+            ?.let { "https://github.com/apps/$it/installations/new" }
+            .orEmpty()
+        if (base.isBlank() || state.isNullOrBlank()) return base
+        return "$base?state=${URLEncoder.encode(state, "UTF-8")}"
+    }
 
     fun callbackMatches(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        if (url.startsWith(redirectUri())) return true
-        // A callback URL may be a hosted HTTPS page. Capture it before the
-        // WebView navigates away; the state check below still protects the flow.
+        if (redirectUri().isNotBlank() && url.startsWith(redirectUri())) return true
+        // GitHub's combined install + authorize callback includes installation_id
+        // but not always state. Capture it before the WebView navigates away.
         val uri = Uri.parse(url)
-        return !uri.getQueryParameter("code").isNullOrBlank() &&
-            !uri.getQueryParameter("state").isNullOrBlank()
+        val code = uri.getQueryParameter("code")
+        val state = uri.getQueryParameter("state")
+        val installation = uri.getQueryParameter("installation_id")
+        return !code.isNullOrBlank() && (!state.isNullOrBlank() || !installation.isNullOrBlank())
     }
 }

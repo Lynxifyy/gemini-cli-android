@@ -19,7 +19,7 @@ def githubOauthClientId = System.getenv('GEMINI_GITHUB_CLIENT_ID') ?: ''
 def githubAppClientId = System.getenv('GEMINI_GITHUB_APP_CLIENT_ID') ?: ''
 def githubAppClientSecret = System.getenv('GEMINI_GITHUB_APP_CLIENT_SECRET') ?: ''
 def githubAppSlug = System.getenv('GEMINI_GITHUB_APP_SLUG') ?: ''
-def githubAppRedirect = System.getenv('GEMINI_GITHUB_APP_REDIRECT_URI') ?: 'https://chimeraant-dev.github.io/github-callback'
+def githubAppRedirect = System.getenv('GEMINI_GITHUB_APP_REDIRECT_URI') ?: 'https://lynxifyy.github.io/gemini-cli-android/github-callback'
 def buildConfigString = { String value -> '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"' }
 
 android {
@@ -30,8 +30,8 @@ android {
         applicationId 'dev.geminicli.android'
         minSdk 24
         targetSdk 35
-        versionCode 15
-        versionName '1.5.1'
+        versionCode 16
+        versionName '1.5.2'
 
         buildConfigField 'String', 'GOOGLE_OAUTH_CLIENT_ID', buildConfigString(googleOauthClientId)
         buildConfigField 'String', 'GOOGLE_OAUTH_REDIRECT_URI', buildConfigString(googleOauthRedirect)

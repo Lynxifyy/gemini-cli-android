@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.2 (2026-12-06)
+
+### Fixed
+
+- GitHub's combined install-and-authorize redirect can omit `state` while
+  including `installation_id` and `setup_action=install`. The WebView now
+  accepts that callback, validates `state` when present, and exchanges the code.
+- Added a dedicated GitHub Pages site for the app at
+  `https://lynxifyy.github.io/gemini-cli-android/` with an OAuth callback page.
+
 ## 1.5.1 (2026-12-06)
 
 ### Fixed
