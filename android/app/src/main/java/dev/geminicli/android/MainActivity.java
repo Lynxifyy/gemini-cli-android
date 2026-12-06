@@ -80,6 +80,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 try {
                     ChatBackup.INSTANCE.restoreCount(this);
                     ChatBackup.INSTANCE.backupNow(this);
+                    mainHandler.post(() -> RuntimeState.INSTANCE.bumpHistory());
                 } catch (Exception ignored) {
                     // retry on the next chat save or app launch
                 }
@@ -99,6 +100,17 @@ public class MainActivity extends ComponentActivity implements UiActions {
         }
 
         new Thread(this::bootRuntime, "gemini-bootstrap").start();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        boolean wasConnected = GithubStore.INSTANCE.getConnected();
+        GithubStore.INSTANCE.load(this);
+        GithubStore.INSTANCE.refreshInBackground(this);
+        if (wasConnected != GithubStore.INSTANCE.getConnected()) {
+            RuntimeState.INSTANCE.bumpHistory();
+        }
     }
 
     private void bootRuntime() {
@@ -409,15 +421,18 @@ public class MainActivity extends ComponentActivity implements UiActions {
                     data.getStringExtra(GoogleAuthActivity.EXTRA_ACCESS_TOKEN),
                     data.getStringExtra(GoogleAuthActivity.EXTRA_REFRESH_TOKEN),
                     data.getLongExtra(GoogleAuthActivity.EXTRA_EXPIRES_AT, 0L));
-            Toast.makeText(this, "Signed in · restoring chats", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Signed in · restoring account", Toast.LENGTH_SHORT).show();
             new Thread(() -> {
                 try {
                     int count = ChatBackup.INSTANCE.restoreCount(this);
                     ChatBackup.INSTANCE.backupNow(this);
+                    GithubStore.INSTANCE.load(this);
                     mainHandler.post(() -> {
                         RuntimeState.INSTANCE.bumpHistory();
                         RuntimeState.INSTANCE.updateBackupMessage(
-                                "Chat backup ready · " + count + " account chats");
+                                GithubStore.INSTANCE.getConnected()
+                                        ? "Account ready · GitHub linked · " + count + " chats"
+                                        : "Chat backup ready · " + count + " account chats");
                     });
                 } catch (Exception error) {
                     mainHandler.post(() -> RuntimeState.INSTANCE.updateBackupMessage(
@@ -427,6 +442,10 @@ public class MainActivity extends ComponentActivity implements UiActions {
         }
         if (requestCode == REQ_GITHUB_SIGN_IN && resultCode == RESULT_OK) {
             GithubStore.INSTANCE.load(this);
+            if (GoogleSessionStore.INSTANCE.isSignedIn(this)) {
+                ChatBackup.INSTANCE.schedule(this);
+            }
+            RuntimeState.INSTANCE.bumpHistory();
             Toast.makeText(this, "GitHub connected", Toast.LENGTH_SHORT).show();
         }
         if (requestCode == REQ_SAVE_FILE && resultCode == RESULT_OK && data != null) {
@@ -508,6 +527,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
                         image,
                         options.outWidth,
                         options.outHeight,
+                        "",
                         "");
                 mainHandler.post(() -> {
                     RuntimeState.INSTANCE.setImportedFileName(imported);
@@ -521,7 +541,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 mainHandler.post(() -> {
                     RuntimeState.INSTANCE.addPendingAttachment(new Attachment(
                             failedName, "", 0L, false, false, 0, 0,
-                            error.getMessage() == null ? "Import failed" : error.getMessage()));
+                            error.getMessage() == null ? "Import failed" : error.getMessage(),
+                            ""));
                     Toast.makeText(MainActivity.this,
                             "Import failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
                 });
@@ -630,14 +651,25 @@ public class MainActivity extends ComponentActivity implements UiActions {
         if (lower.endsWith(".json")) return "application/json";
         if (lower.endsWith(".png")) return "image/png";
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+        if (lower.endsWith(".webp")) return "image/webp";
+        if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".svg")) return "image/svg+xml";
+        if (lower.endsWith(".pdf")) return "application/pdf";
         if (lower.endsWith(".zip")) return "application/zip";
-        return "text/plain";
+        if (lower.endsWith(".md") || lower.endsWith(".kt") || lower.endsWith(".java")
+                || lower.endsWith(".js") || lower.endsWith(".ts") || lower.endsWith(".py")
+                || lower.endsWith(".txt") || lower.endsWith(".log")) return "text/plain";
+        return "application/octet-stream";
     }
 
     @Override
     public void signOut() {
+        ChatBackup.INSTANCE.clearAccount(this);
         ProfileStore.INSTANCE.clear(this);
         GoogleSessionStore.INSTANCE.clear(this);
+        GithubStore.INSTANCE.clear(this);
+        SettingsStore.INSTANCE.setActiveWorkspace(this, "");
+        RuntimeState.INSTANCE.bumpHistory();
         CookieManager cookies = CookieManager.getInstance();
         cookies.removeAllCookies(null);
         cookies.flush();

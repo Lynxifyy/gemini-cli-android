@@ -507,9 +507,16 @@ fun AccountScreen(back: () -> Unit, actions: UiActions) {
         Head("GitHub")
         Text(
             if (GithubStore.connected) {
-                "Connected as ${GithubStore.login}. Repository workspaces use an isolated copy of the active repo."
+                buildString {
+                    append("Connected as ${GithubStore.login}.")
+                    if (GithubStore.linkedEmail.isNotBlank()) {
+                        append(" Linked to ${GithubStore.linkedEmail}; signing in with Google restores this connection.")
+                    } else {
+                        append(" Sign in with Google once to link GitHub to your account.")
+                    }
+                }
             } else {
-                "Connect GitHub to download a repository into an isolated workspace and push verified changes."
+                "Connect GitHub to use repository tools. Sign in with Google once to link and restore the connection."
             },
             color = p.sub,
             fontSize = 13.sp,
@@ -519,6 +526,7 @@ fun AccountScreen(back: () -> Unit, actions: UiActions) {
             {
                 if (GithubStore.connected) {
                     GithubStore.clear(context)
+                    dev.geminicli.android.ChatBackup.schedule(context)
                     SettingsStore.setActiveWorkspace(context, "")
                 } else {
                     actions.startGithubSignIn()
@@ -529,6 +537,14 @@ fun AccountScreen(back: () -> Unit, actions: UiActions) {
             GithubIcon(20.dp, if (GithubStore.connected) p.text else Color.Black)
             Spacer(Modifier.width(10.dp))
             Text(if (GithubStore.connected) "Disconnect GitHub" else "Connect GitHub")
+        }
+        if (!GithubStore.connected && ProfileStore.signedIn) {
+            Text(
+                "Your Google account is ready. Connect GitHub once and it will be restored automatically on your next sign-in.",
+                color = p.accent,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
         }
         if (GithubStore.connected && dev.geminicli.android.GithubAppConfig.installUrl().isNotBlank()) {
             OutlinedButton(
@@ -817,9 +833,15 @@ fun WorkspaceScreen(back: () -> Unit, actions: UiActions) {
     LaunchedEffect(imported) { files = workspaceFiles(context) }
     Page("Workspace files", back) {
         Text(
-            "Imported files live in the CLI workspace. Reference one in a prompt with @filename.",
+            "Each chat has its own isolated workspace. Imported files and repository copies stay with that chat; reference one in a prompt with @filename.",
             color = LocalPal.current.sub,
             fontSize = 13.sp,
+        )
+        Text(
+            workspaceRoot(context).absolutePath,
+            color = LocalPal.current.accent,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 6.dp),
         )
         Spacer(Modifier.height(8.dp))
         Button({ actions.importFile() }) {

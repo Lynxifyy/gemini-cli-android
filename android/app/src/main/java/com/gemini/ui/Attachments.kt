@@ -119,9 +119,9 @@ fun AttachmentCard(attachment: Attachment, onRemove: (() -> Unit)?) {
 @Composable
 fun GeneratedFiles(files: List<Attachment>, actions: dev.geminicli.android.UiActions) {
     val p = LocalPal.current
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         files.forEach { file ->
             val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file.path) {
@@ -132,51 +132,75 @@ fun GeneratedFiles(files: List<Attachment>, actions: dev.geminicli.android.UiAct
                     }.getOrNull()
                 }
             }
-            Column(
-                Modifier.widthIn(min = 150.dp, max = 240.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(p.chip)
-                    .clickable { actions.previewFile(file.path) }
-                    .padding(8.dp),
-            ) {
-                val image = bitmap
-                if (image != null) {
+            val image = bitmap
+            val asImage = file.display == "image" || (file.display.isBlank() && file.isImage)
+            if (asImage && image != null) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(p.chip),
+                ) {
                     Image(
                         image,
                         file.name,
-                        Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop,
+                        Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 320.dp)
+                            .clickable { actions.previewFile(file.path) },
+                        contentScale = ContentScale.Fit,
                     )
-                } else {
                     Box(
-                        Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(12.dp))
+                        Modifier.align(Alignment.TopEnd).padding(10.dp)
+                            .size(42.dp).clip(RoundedCornerShape(14.dp))
+                            .background(Color(0x99000000)),
+                        Alignment.Center,
+                    ) {
+                        IconButton({ actions.saveFile(file.path) }, Modifier.size(42.dp)) {
+                            Icon(
+                                Icons.Outlined.Download,
+                                "Download ${file.name}",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(p.chip)
+                        .clickable { actions.previewFile(file.path) }
+                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(44.dp).clip(RoundedCornerShape(13.dp))
                             .background(p.input),
                         Alignment.Center,
                     ) {
                         Text(
-                            File(file.name).extension.uppercase().ifBlank { "FILE" }.take(5),
+                            File(file.name).extension.uppercase().ifBlank { "FILE" }.take(4),
                             color = p.sub,
-                            fontSize = 12.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             File(file.name).name,
                             color = p.text,
-                            fontSize = 13.sp,
-                            maxLines = 1,
+                            fontSize = 14.sp,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(attachmentSize(file.size), color = p.sub, fontSize = 11.sp)
+                        Text(attachmentSize(file.size), color = p.sub, fontSize = 12.sp)
                     }
-                    IconButton({ actions.saveFile(file.path) }, Modifier.size(34.dp)) {
+                    IconButton({ actions.saveFile(file.path) }, Modifier.size(46.dp)) {
                         Icon(
-                            androidx.compose.material.icons.Icons.Outlined.Download,
+                            Icons.Outlined.Download,
                             "Download ${file.name}",
                             tint = p.accent,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }

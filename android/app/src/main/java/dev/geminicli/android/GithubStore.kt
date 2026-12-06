@@ -1,10 +1,12 @@
 package dev.geminicli.android
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONObject
+import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -23,21 +25,111 @@ object GithubStore {
         private set
     var repository by mutableStateOf("")
         private set
+    var linkedEmail by mutableStateOf("")
+        private set
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun load(context: Context) {
         val p = prefs(context)
-        connected = p.getString("githubToken", "").orEmpty().isNotBlank()
+        tokenValue = p.getString("githubToken", "").orEmpty()
+        connected = tokenValue.isNotBlank()
         login = p.getString("githubLogin", "").orEmpty()
         name = p.getString("githubName", "").orEmpty()
         avatarUrl = p.getString("githubAvatar", "").orEmpty()
         repository = p.getString("githubRepository", "").orEmpty()
+        linkedEmail = p.getString("githubLinkedEmail", "").orEmpty()
+        refreshValue = p.getString("githubRefreshToken", "").orEmpty()
+        expiresValue = p.getLong("githubExpiresAt", 0L)
     }
 
-    fun token(context: Context): String =
-        prefs(context).getString("githubToken", "").orEmpty()
+    fun token(context: Context): String {
+        val p = prefs(context)
+        val current = p.getString("githubToken", "").orEmpty()
+        val expiresAt = p.getLong("githubExpiresAt", 0L)
+        val refresh = p.getString("githubRefreshToken", "").orEmpty()
+        if (current.isNotBlank() && expiresAt > 0L &&
+            expiresAt <= System.currentTimeMillis() + 60_000 && refresh.isNotBlank()
+        ) {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                refreshInBackground(context)
+                return current
+            }
+            refreshAccessToken(context, refresh)?.let {
+                tokenValue = it
+                return it
+            }
+        }
+        tokenValue = current
+        return current
+    }
+
+    private val refreshLock = Any()
+
+    /** Refreshes an expiring OAuth token without blocking the UI thread. */
+    fun refreshInBackground(context: Context) {
+        val app = context.applicationContext
+        val refresh = prefs(app).getString("githubRefreshToken", "").orEmpty()
+        if (refresh.isBlank()) return
+        Thread({ refreshAccessToken(app, refresh) }, "github-token-refresh").start()
+    }
+
+    /** GitHub App user tokens expire after eight hours; refresh them before use. */
+    private fun refreshAccessToken(context: Context, refreshToken: String): String? =
+        synchronized(refreshLock) {
+            val p = prefs(context)
+            val expiresAt = p.getLong("githubExpiresAt", 0L)
+            val current = p.getString("githubToken", "").orEmpty()
+            if (current.isNotBlank() && expiresAt > System.currentTimeMillis() + 60_000) {
+                tokenValue = current
+                return current
+            }
+            if (GithubAppConfig.clientId().isBlank() || GithubAppConfig.clientSecret().isBlank()) {
+                return if (current.isNotBlank()) current else null
+            }
+            runCatching {
+                val body = listOf(
+                    "client_id" to GithubAppConfig.clientId(),
+                    "client_secret" to GithubAppConfig.clientSecret(),
+                    "grant_type" to "refresh_token",
+                    "refresh_token" to refreshToken,
+                ).joinToString("&") { (key, value) ->
+                    "${java.net.URLEncoder.encode(key, "UTF-8")}=" +
+                        java.net.URLEncoder.encode(value, "UTF-8")
+                }
+                val connection = URL("https://github.com/login/oauth/access_token")
+                    .openConnection() as HttpURLConnection
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 20_000
+                connection.doOutput = true
+                connection.setRequestProperty("Accept", "application/json")
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                connection.setRequestProperty("User-Agent", "GeminiCLI-Android")
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body) }
+                val response = connection.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(response)
+                val access = json.optString("access_token")
+                if (access.isBlank()) {
+                    throw IllegalStateException(json.optString("error_description").ifBlank {
+                        json.optString("error").ifBlank { "GitHub token refresh failed" }
+                    })
+                }
+                val expiresIn = json.optLong("expires_in", 0L)
+                val nextRefresh = json.optString("refresh_token").ifBlank { refreshToken }
+                saveOAuth(
+                    context,
+                    access,
+                    nextRefresh,
+                    if (expiresIn > 0L) System.currentTimeMillis() + expiresIn * 1000L else 0L,
+                )
+                p.edit().putString("githubToken", access).apply()
+                tokenValue = access
+                connected = true
+                access
+            }.getOrNull()
+        }
 
     fun save(
         context: Context,
@@ -49,12 +141,19 @@ object GithubStore {
         this.login = login
         this.name = name
         this.avatarUrl = avatarUrl
+        tokenValue = token
         connected = token.isNotBlank()
+        refreshValue = ""
+        expiresValue = 0L
+        linkedEmail = ""
         prefs(context).edit()
             .putString("githubToken", token)
             .putString("githubLogin", login)
             .putString("githubName", name)
             .putString("githubAvatar", avatarUrl)
+            .remove("githubRefreshToken")
+            .remove("githubExpiresAt")
+            .remove("githubLinkedEmail")
             .apply()
     }
 
@@ -64,6 +163,8 @@ object GithubStore {
         refreshToken: String,
         expiresAt: Long,
     ) {
+        refreshValue = refreshToken
+        expiresValue = expiresAt
         prefs(context).edit()
             .putString("githubRefreshToken", refreshToken)
             .putLong("githubExpiresAt", expiresAt)
@@ -74,6 +175,50 @@ object GithubStore {
         prefs(context).getString("githubRefreshToken", "").orEmpty()
 
     fun expiresAt(context: Context): Long = prefs(context).getLong("githubExpiresAt", 0L)
+
+    fun setLinkedEmail(context: Context, value: String) {
+        linkedEmail = value.trim()
+        prefs(context).edit().putString("githubLinkedEmail", linkedEmail).apply()
+    }
+
+    fun exportAccount(): String = JSONObject().apply {
+        put("token", tokenValue)
+        put("login", login)
+        put("name", name)
+        put("avatarUrl", avatarUrl)
+        put("repository", repository)
+        put("linkedEmail", linkedEmail)
+        put("refreshToken", refreshValue)
+        put("expiresAt", expiresValue)
+    }.toString()
+
+    private var tokenValue: String = ""
+    private var refreshValue: String = ""
+    private var expiresValue: Long = 0L
+
+    fun restoreAccount(context: Context, raw: String): Boolean {
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        val restored = json.optString("token")
+        val restoredLogin = json.optString("login")
+        if (restored.isBlank() || restoredLogin.isBlank()) return false
+        if (connected && login.isNotBlank() && restoredLogin.isNotBlank() && login != restoredLogin) {
+            return false
+        }
+        save(
+            context,
+            restored,
+            restoredLogin,
+            json.optString("name").ifBlank { restoredLogin },
+            json.optString("avatarUrl"),
+        )
+        setRepository(context, json.optString("repository"))
+        setLinkedEmail(context, json.optString("linkedEmail"))
+        val refresh = json.optString("refreshToken")
+        if (refresh.isNotBlank()) {
+            saveOAuth(context, restored, refresh, json.optLong("expiresAt", 0L))
+        }
+        return true
+    }
 
     fun setRepository(context: Context, value: String) {
         repository = value
@@ -86,6 +231,10 @@ object GithubStore {
         name = ""
         avatarUrl = ""
         repository = ""
+        linkedEmail = ""
+        tokenValue = ""
+        refreshValue = ""
+        expiresValue = 0L
         prefs(context).edit()
             .remove("githubToken")
             .remove("githubLogin")
@@ -94,6 +243,7 @@ object GithubStore {
             .remove("githubRepository")
             .remove("githubRefreshToken")
             .remove("githubExpiresAt")
+            .remove("githubLinkedEmail")
             .apply()
     }
 

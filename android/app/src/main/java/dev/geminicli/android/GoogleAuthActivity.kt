@@ -124,8 +124,7 @@ class GoogleAuthActivity : Activity() {
                     true
                 }
                 2 -> {
-                    CookieManager.getInstance().removeAllCookies(null)
-                    CookieManager.getInstance().flush()
+                    clearGoogleCookies()
                     webView.reload()
                     true
                 }
@@ -180,6 +179,19 @@ class GoogleAuthActivity : Activity() {
             .build()
             .toString()
         webView.loadUrl(authUrl)
+    }
+
+    private fun clearGoogleCookies() {
+        val manager = CookieManager.getInstance()
+        listOf("https://accounts.google.com", "https://www.google.com").forEach { site ->
+            manager.getCookie(site)?.split(';')?.forEach { pair ->
+                val name = pair.substringBefore('=').trim()
+                if (name.isNotEmpty()) {
+                    manager.setCookie(site, "$name=; Max-Age=0; path=/")
+                }
+            }
+        }
+        manager.flush()
     }
 
     private fun handleUrl(url: String?): Boolean {

@@ -23,6 +23,7 @@ data class SavedChat(
     val model: String,
     val mode: String,
     val turns: List<SavedTurn>,
+    val workspace: String? = null,
 ) {
     val preview: String
         get() {
@@ -132,6 +133,7 @@ object ChatStore {
         put("sessionId", chat.sessionId ?: "")
         put("model", chat.model)
         put("mode", chat.mode)
+        put("workspace", chat.workspace ?: "")
         val turns = JSONArray()
         chat.turns.forEach { turn ->
             turns.put(JSONObject().apply {
@@ -187,6 +189,7 @@ object ChatStore {
             model = item.optString("model").ifBlank { SettingsStore.DEFAULT_MODEL },
             mode = if (item.optString("mode") == "task") "task" else "chat",
             turns = turns,
+            workspace = item.optString("workspace").takeIf { it.isNotBlank() },
         )
     }
 }

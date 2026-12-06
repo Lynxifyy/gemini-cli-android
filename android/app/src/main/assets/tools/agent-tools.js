@@ -13,6 +13,8 @@ const META = path.join(CWD, '.gemini');
 const TASKS = path.join(META, 'tasks.json');
 const QUESTION = path.join(META, 'question.json');
 const ANSWER = path.join(META, 'answer.json');
+const ARTIFACT_MARKER = '__GEMINI_ARTIFACT__';
+const IMAGE_EXT = /^(png|jpe?g|gif|webp|bmp|svg)$/i;
 
 function ensureMeta() {
   fs.mkdirSync(META, { recursive: true });
@@ -157,6 +159,64 @@ Deliverable:
 - The commands used to verify it, with real output.`);
 }
 
+function insideWorkspace(relative) {
+  return (
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+function artifact(target, absolute, forcedKind) {
+  const relative = path.relative(CWD, absolute).split(path.sep).join('/');
+  if (!insideWorkspace(path.relative(CWD, absolute))) {
+    console.error('refusing to show a file outside the workspace');
+    process.exitCode = 2;
+    return false;
+  }
+  let stat;
+  try {
+    stat = fs.statSync(absolute);
+  } catch {
+    console.error(`${target} does not exist`);
+    process.exitCode = 2;
+    return false;
+  }
+  if (!stat.isFile()) {
+    console.error(`${target} is not a file`);
+    process.exitCode = 2;
+    return false;
+  }
+  const extension = path.extname(absolute).slice(1);
+  const kind = forcedKind || (IMAGE_EXT.test(extension) ? 'image' : 'file');
+  console.log(
+    `${ARTIFACT_MARKER}${JSON.stringify({
+      kind,
+      path: relative,
+      name: relative,
+      size: stat.size,
+    })}`,
+  );
+  return true;
+}
+
+function showCommand(kind) {
+  const target = process.argv[3];
+  if (!target) {
+    console.error(`usage: ${kind === 'image' ? 'show_image' : 'show_file'} PATH`);
+    process.exitCode = 2;
+    return;
+  }
+  const absolute = path.resolve(CWD, target);
+  const relative = path.relative(path.resolve(CWD), absolute);
+  if (!insideWorkspace(relative)) {
+    console.error('refusing to show a file outside the workspace');
+    process.exitCode = 2;
+    return;
+  }
+  artifact(target, absolute, kind);
+}
+
 function createFileCommand() {
   const target = process.argv[3];
   if (!target) {
@@ -165,7 +225,8 @@ function createFileCommand() {
     return;
   }
   const absolute = path.resolve(CWD, target);
-  if (!absolute.startsWith(path.resolve(CWD))) {
+  const relative = path.relative(path.resolve(CWD), absolute);
+  if (!insideWorkspace(relative)) {
     console.error('refusing to write outside the workspace');
     process.exitCode = 2;
     return;
@@ -176,6 +237,7 @@ function createFileCommand() {
   fs.mkdirSync(path.dirname(absolute), { recursive: true });
   fs.writeFileSync(absolute, content);
   console.log(`created ${path.relative(CWD, absolute)} (${Buffer.byteLength(content)} bytes)`);
+  artifact(target, absolute);
 }
 
 async function main() {
@@ -184,7 +246,9 @@ async function main() {
   if (command === 'ask') return askCommand();
   if (command === 'game') return gameCommand();
   if (command === 'create') return createFileCommand();
-  console.error('usage: agent-tools <tasklist|ask|game|create> ...');
+  if (command === 'showfile' || command === 'show_file') return showCommand('file');
+  if (command === 'showimage' || command === 'show_image') return showCommand('image');
+  console.error('usage: agent-tools <tasklist|ask|game|create|show_file|show_image> ...');
   process.exitCode = 2;
 }
 

@@ -1,31 +1,247 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gemini CLI Android</title>
-<style>
-  :root { color-scheme: dark; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center;
-    background: #131314; color: #e3e3e3;
-    font: 16px/1.6 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  main { width: min(640px, 90vw); padding: 40px; border: 1px solid #3c4043;
-    border-radius: 24px; background: #1e1f20; }
-  h1 { margin: 0 0 8px; font-size: 32px; }
-  .tag { color: #8ab4f8; margin-bottom: 24px; }
-  p { color: #c4c7c5; }
-  a.button { display: inline-block; margin-top: 12px; padding: 12px 20px;
-    border-radius: 999px; background: #8ab4f8; color: #062e6f;
-    font-weight: 700; text-decoration: none; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0c10">
+  <meta name="description" content="Gemini CLI Android brings the full Gemini CLI to your phone: a native Material 3 app, an embedded Node runtime, isolated chat workspaces, GitHub tools, and downloadable artifacts.">
+  <meta property="og:title" content="Gemini CLI Android — the terminal agent, in your pocket">
+  <meta property="og:description" content="A native Android home for Gemini CLI. Real tools, real files, real GitHub. No Termux required.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://lynxifyy.github.io/gemini-cli-android/">
+  <title>Gemini CLI Android — the terminal agent, in your pocket</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="site.css">
 </head>
 <body>
-<main>
-  <h1>Gemini CLI Android</h1>
-  <div class="tag">The Gemini CLI, in a native Android app.</div>
-  <p>Chat with Gemini, run agent tasks, edit repository workspaces, preview generated files, and use the built-in terminal and Rustbucket agent.</p>
-  <p>The app bundles its own Node runtime, so no separate Termux setup is required.</p>
-  <a class="button" href="https://github.com/Lynxifyy/gemini-cli-android/releases/latest">Download the latest APK</a>
-</main>
+  <div class="noise" aria-hidden="true"></div>
+  <div class="aurora aurora-a" aria-hidden="true"></div>
+  <div class="aurora aurora-b" aria-hidden="true"></div>
+  <div class="aurora aurora-c" aria-hidden="true"></div>
+  <div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
+
+  <header class="nav" id="nav">
+    <a class="brand" href="#top" aria-label="Gemini CLI Android home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none"><path d="M16 2.8c.7 6.9 6.3 12.5 13.2 13.2-6.9.7-12.5 6.3-13.2 13.2C15.3 22.3 9.7 16.7 2.8 16 9.7 15.3 15.3 9.7 16 2.8Z" fill="url(#star)"/><defs><linearGradient id="star" x1="4" y1="4" x2="28" y2="28"><stop stop-color="#8ab4f8"/><stop offset=".55" stop-color="#c58af9"/><stop offset="1" stop-color="#f28b82"/></linearGradient></defs></svg>
+      </span>
+      <span>Gemini CLI <b>Android</b></span>
+    </a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#workflow">Workflow</a>
+      <a href="#github">GitHub</a>
+      <a href="#download">Download</a>
+    </nav>
+    <div class="nav-actions">
+      <a class="ghost-btn" href="https://github.com/Lynxifyy/gemini-cli-android" target="_blank" rel="noreferrer">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.42c.58.1.79-.25.79-.56v-2.17c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.29-5.27-5.73 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.2-1.5 3.17-1.19 3.17-1.19.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.11 0 4.45-2.71 5.44-5.29 5.72.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        <span>GitHub</span>
+      </a>
+      <a class="primary-btn small" href="#download">Get the APK</a>
+      <button class="menu-btn" id="menuBtn" aria-label="Open menu" aria-expanded="false"><span></span><span></span></button>
+    </div>
+    <div class="mobile-menu" id="mobileMenu">
+      <a href="#features">Features</a><a href="#workflow">Workflow</a><a href="#github">GitHub</a><a href="#download">Download</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy reveal">
+        <div class="eyebrow"><span class="pulse"></span> Native Android · Node 18 runtime · Gemini CLI</div>
+        <h1>The terminal agent.<br><span class="gradient">Now in your pocket.</span></h1>
+        <p class="lede">Gemini CLI Android puts the real CLI inside a fast, native Material 3 app. Run tools, edit files, connect GitHub, and download what it builds — without Termux, a laptop, or a compromise.</p>
+        <div class="hero-cta">
+          <a class="primary-btn" href="#download">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v1.5A1.5 1.5 0 0 1 18.5 22h-13A1.5 1.5 0 0 1 4 20.5V19a1 1 0 0 1 1-1Z"/></svg>
+            Download latest APK
+          </a>
+          <a class="secondary-btn" href="https://github.com/Lynxifyy/gemini-cli-android" target="_blank" rel="noreferrer">View source <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="hero-meta">
+          <div><b id="releaseVersion">v1.6.0</b><span>Latest release</span></div>
+          <div><b>3 ABIs</b><span>arm64 · armv7 · x86_64</span></div>
+          <div><b>100%</b><span>On-device runtime</span></div>
+        </div>
+      </div>
+
+      <div class="hero-stage reveal" aria-label="App preview">
+        <div class="orbit orbit-one" aria-hidden="true"></div>
+        <div class="orbit orbit-two" aria-hidden="true"></div>
+        <div class="phone">
+          <div class="phone-frame">
+            <div class="phone-notch"></div>
+            <div class="phone-screen">
+              <div class="statusbar"><span>9:41</span><span class="status-icons">▮▮▮ ◔ ▰</span></div>
+              <div class="appbar"><span class="app-spark">✦</span><div><b>Gemini</b><small>Task mode · workspace ready</small></div><span class="app-dots">•••</span></div>
+              <div class="chat">
+                <div class="bubble user">Build a release checklist and save it as a PDF.</div>
+                <div class="bubble agent">
+                  <div class="agent-head"><span class="mini-star">✦</span> Working <em id="phoneTimer">12s</em></div>
+                  <div class="tool-line"><span class="check">✓</span> tasklist · 3 steps</div>
+                  <div class="tool-line"><span class="check">✓</span> create_file · release.md</div>
+                  <div class="tool-line"><span class="check">✓</span> show_file · release.pdf</div>
+                  <div class="artifact-card">
+                    <div class="file-icon">PDF</div>
+                    <div class="file-meta"><b>release-checklist.pdf</b><small>184 KB · ready</small></div>
+                    <span class="download-dot">↓</span>
+                  </div>
+                </div>
+                <div class="composer"><span>Ask Gemini</span><span class="send-dot">↑</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="float-card float-a"><span class="float-icon">⌘</span><div><b>Isolated workspace</b><small>one per chat</small></div></div>
+        <div class="float-card float-b"><span class="float-icon">✓</span><div><b>GitHub connected</b><small>tools unlocked</small></div></div>
+      </div>
+    </section>
+
+    <section class="marquee-wrap" aria-hidden="true">
+      <div class="marquee"><div class="marquee-track">
+        <span>REAL TOOLS</span><i>✦</i><span>NATIVE UI</span><i>✦</i><span>OFFLINE RUNTIME</span><i>✦</i><span>GITHUB</span><i>✦</i><span>ARTIFACTS</span><i>✦</i><span>TERMINAL</span><i>✦</i>
+        <span>REAL TOOLS</span><i>✦</i><span>NATIVE UI</span><i>✦</i><span>OFFLINE RUNTIME</span><i>✦</i><span>GITHUB</span><i>✦</i><span>ARTIFACTS</span><i>✦</i><span>TERMINAL</span><i>✦</i>
+      </div></div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="section-head reveal">
+        <div class="eyebrow">Everything you need</div>
+        <h2>A real agent runtime, not a chat wrapper.</h2>
+        <p>The CLI, the tools, and the workspace all live on your phone. The app is the cockpit.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card reveal">
+          <div class="feature-icon blue"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v12H4V4Zm2 2v8h12V6H6Zm-2 12h16v2H4v-2Z"/></svg></div>
+          <h3>Native Material 3</h3>
+          <p>Fast Compose UI with themes, motion, live task progress, and a chat surface built for phones — not a wrapped web page.</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon violet"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M9.4 16.6 4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4Zm5.2 0 4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4Z"/></svg></div>
+          <h3>The actual Gemini CLI</h3>
+          <p>Node 18.20.4 runs inside the app. The same agent loop, tools, and stream-json protocol — with no external server.</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon green"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 2 7l10 5 10-5-10-5Zm0 7.8L4.4 6 12 2.2 19.6 6 12 9.8ZM2 12l10 5 10-5-1.8-.9L12 14.8 3.8 11.1 2 12Zm0 5 10 5 10-5-1.8-.9L12 19.8l-8.2-3.7L2 17Z"/></svg></div>
+          <h3>Per-chat workspaces</h3>
+          <p>Every conversation gets an isolated directory. Repositories, imports, and generated files never bleed between chats.</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon amber"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Zm-1 4v5.2l3.8 2.2.8-1.3-3.1-1.8V8H11Z"/></svg></div>
+          <h3>Live tool feedback</h3>
+          <p>See the agent think, run tools, answer questions, and update task progress while it works — no frozen spinner.</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon pink"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm1 2v14h14V5H5Zm2 2h10v2H7V7Zm0 4h10v2H7v-2Zm0 4h6v2H7v-2Z"/></svg></div>
+          <h3>Files with download buttons</h3>
+          <p>The agent calls <code>show_file</code> or <code>show_image</code>. The app renders a rounded artifact card with name, size, preview, and a one-tap download.</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-icon cyan"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5a11.5 11.5 0 0 0-3.64 22.42c.58.1.79-.25.79-.56v-2.17c-3.22.7-3.9-1.37-3.9-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.57-.29-5.27-1.29-5.27-5.73 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.79 0c2.2-1.5 3.17-1.19 3.17-1.19.63 1.59.23 2.77.11 3.06.74.81 1.19 1.84 1.19 3.11 0 4.45-2.71 5.44-5.29 5.72.42.36.79 1.07.79 2.16v3.2c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg></div>
+          <h3>GitHub, built in</h3>
+          <p>Connect once, then use <code>github status</code>, repos, branches, issues, PRs, file writes, and pushes from the agent.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section workflow" id="workflow">
+      <div class="section-head reveal">
+        <div class="eyebrow">From prompt to artifact</div>
+        <h2>One conversation. A complete workflow.</h2>
+        <p>The app keeps the agent, its tools, and your files in sync from the first token to the final download.</p>
+      </div>
+      <div class="timeline">
+        <div class="step reveal"><div class="step-num">01</div><h3>Ask</h3><p>Type a request, attach a file, or pick a starter prompt. Chat mode answers; Task mode gets to work.</p></div>
+        <div class="step reveal"><div class="step-num">02</div><h3>Watch it work</h3><p>Live status, task progress, and tool calls stream into the conversation. Ask a question and the agent waits for your tap.</p></div>
+        <div class="step reveal"><div class="step-num">03</div><h3>Open the result</h3><p>Generated files appear as artifact cards. Tap to preview, or download straight to the Android document picker.</p></div>
+        <div class="step reveal"><div class="step-num">04</div><h3>Ship it</h3><p>Push to a repository or open a pull request. GitHub identity restores with your Google account, so you sign in once.</p></div>
+      </div>
+    </section>
+
+    <section class="section split" id="github">
+      <div class="split-copy reveal">
+        <div class="eyebrow">GitHub without the ceremony</div>
+        <h2>Your repos are one command away.</h2>
+        <p>Sign in with GitHub once. The app stores the identity with your Google account and restores it automatically. The agent gets a full GitHub toolbelt inside every chat.</p>
+        <ul class="check-list">
+          <li><span>✓</span> List repositories, branches, issues, and pull requests</li>
+          <li><span>✓</span> Read and write files without leaving the conversation</li>
+          <li><span>✓</span> Push a reviewed workspace or open a pull request</li>
+          <li><span>✓</span> Linked to Google — no second sign-in on a new device</li>
+        </ul>
+        <a class="secondary-btn" href="https://github.com/Lynxifyy/gemini-cli-android" target="_blank" rel="noreferrer">Browse the project <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="terminal reveal" aria-label="Terminal example">
+        <div class="terminal-bar"><span class="dot red"></span><span class="dot amber"></span><span class="dot green"></span><span class="terminal-title">gemini · task mode</span></div>
+        <div class="terminal-body" id="terminalBody">
+          <div class="term-line"><span class="prompt">❯</span> github status</div>
+          <div class="term-out">signed in as <b>lynxifyy</b> · installations: 1</div>
+          <div class="term-line"><span class="prompt">❯</span> github prs Lynxifyy/gemini-cli-android</div>
+          <div class="term-out">#42  open  Polish artifact cards  →  main</div>
+          <div class="term-line"><span class="prompt">❯</span> show_image preview.png</div>
+          <div class="term-out artifact"><span class="mini-file">PNG</span> preview.png <em>ready</em></div>
+          <div class="term-line"><span class="prompt">❯</span> <span class="cursor">▋</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section stats-band reveal">
+      <div class="stat"><b data-count="3">0</b><span>CPU architectures</span></div>
+      <div class="stat"><b data-count="100">0</b><span>% on-device</span></div>
+      <div class="stat"><b data-count="18">0</b><span>Node runtime major</span></div>
+      <div class="stat"><b data-count="0">0</b><span>Termux setup</span></div>
+    </section>
+
+    <section class="section download" id="download">
+      <div class="download-card reveal">
+        <div class="download-glow" aria-hidden="true"></div>
+        <div class="eyebrow">Ready when you are</div>
+        <h2>Put the agent in your pocket.</h2>
+        <p>Download the latest signed APK. One install, no server, no subscription, no terminal gymnastics.</p>
+        <div class="download-actions">
+          <a class="primary-btn large" id="downloadLink" href="https://github.com/Lynxifyy/gemini-cli-android/releases/latest">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1Zm-7 15a1 1 0 0 1 1 1v1h12v-1a1 1 0 1 1 2 0v1.5A1.5 1.5 0 0 1 18.5 22h-13A1.5 1.5 0 0 1 4 20.5V19a1 1 0 0 1 1-1Z"/></svg>
+            <span id="downloadLabel">Download the latest APK</span>
+          </a>
+          <a class="ghost-btn large" href="https://github.com/Lynxifyy/gemini-cli-android/releases" target="_blank" rel="noreferrer">All releases</a>
+        </div>
+        <div class="download-note"><span class="pulse"></span><span id="releaseNote">Checking the latest release…</span></div>
+      </div>
+    </section>
+
+    <section class="section faq">
+      <div class="section-head reveal">
+        <div class="eyebrow">Good to know</div>
+        <h2>Questions, answered.</h2>
+      </div>
+      <div class="faq-grid">
+        <details class="reveal"><summary>Does it need Termux?</summary><p>No. The app bundles nodejs-mobile and the Gemini CLI bundle, then starts the runtime inside its own sandbox.</p></details>
+        <details class="reveal"><summary>Is my code sent to a server?</summary><p>Only the model requests go to Gemini. Tools, files, and repositories are handled by the on-device runtime and the APIs you connect.</p></details>
+        <details class="reveal"><summary>Why does GitHub sign-in persist?</summary><p>The GitHub identity is saved in your Google Drive app-data folder. Sign in with Google once and the linked GitHub connection is restored.</p></details>
+        <details class="reveal"><summary>Can each chat keep its own files?</summary><p>Yes. Every chat gets an isolated workspace under the app's private storage, including its own imports and repository copy.</p></details>
+        <details class="reveal"><summary>Which Android versions work?</summary><p>The app targets modern Android with API 28+ compatibility. An arm64 device is recommended; armv7 and x86_64 builds are included.</p></details>
+        <details class="reveal"><summary>How do I report a bug?</summary><p>Open an issue on GitHub with the app version, device, and steps. Logs from the in-app terminal make fixes much faster.</p></details>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-brand">
+      <span class="brand-mark small" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 2.8c.7 6.9 6.3 12.5 13.2 13.2-6.9.7-12.5 6.3-13.2 13.2C15.3 22.3 9.7 16.7 2.8 16 9.7 15.3 15.3 9.7 16 2.8Z" fill="url(#star2)"/><defs><linearGradient id="star2" x1="4" y1="4" x2="28" y2="28"><stop stop-color="#8ab4f8"/><stop offset=".55" stop-color="#c58af9"/><stop offset="1" stop-color="#f28b82"/></linearGradient></defs></svg></span>
+      <div><b>Gemini CLI Android</b><small>Built for people who ship from anywhere.</small></div>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/Lynxifyy/gemini-cli-android">Source</a>
+      <a href="https://github.com/Lynxifyy/gemini-cli-android/releases">Releases</a>
+      <a href="https://github.com/google-gemini/gemini-cli">Gemini CLI</a>
+      <a href="https://github.com/Lynxifyy/gemini-cli-android/issues">Issues</a>
+    </div>
+    <p class="footer-note">Gemini CLI Android is an independent project. Gemini is a trademark of Google LLC.</p>
+  </footer>
+
+  <script src="site.js"></script>
 </body>
 </html>

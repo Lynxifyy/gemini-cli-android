@@ -4,8 +4,10 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.geminicli.android.ArtifactParser
 import dev.geminicli.android.ChatClient
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.ChatWorkspace
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SavedTurn
 import dev.geminicli.android.SettingsStore
@@ -16,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 class ChatController(
     private val context: Context,
@@ -25,6 +28,11 @@ class ChatController(
     private var chatId: String? = null
     private var createdAt: Long = 0L
     private var statusToken: Int = 0
+    private var workspace: File? = null
+
+    init {
+        beginNewChat()
+    }
 
     var busy by mutableStateOf(false)
         private set
@@ -33,9 +41,29 @@ class ChatController(
 
     fun newChat(turns: List<Turn>) {
         persist(turns)
-        chatId = null
+        beginNewChat()
+    }
+
+    private fun beginNewChat() {
+        chatId = ChatStore.newId()
+        createdAt = System.currentTimeMillis()
         sessionId = null
-        createdAt = 0L
+        workspace = ChatWorkspace.prepare(context, chatId)
+        SettingsStore.setActiveWorkspace(context, workspace?.absolutePath.orEmpty())
+    }
+
+    fun currentWorkspace(): File? = workspace
+
+    private fun usableWorkspace(path: String?): File? {
+        if (path.isNullOrBlank()) return null
+        val root = context.filesDir.canonicalFile
+        val chats = File(root, "chats").canonicalPath + File.separator
+        val legacy = File(root, "workspace").canonicalPath
+        val candidate = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
+        return candidate.takeIf {
+            it.isDirectory && (it.path == legacy ||
+                it.path.startsWith(legacy + File.separator) || it.path.startsWith(chats))
+        }
     }
 
     fun open(chat: SavedChat, turns: MutableList<Turn>) {
@@ -43,6 +71,8 @@ class ChatController(
         chatId = chat.id
         sessionId = chat.sessionId
         createdAt = chat.createdAt
+        workspace = usableWorkspace(chat.workspace) ?: ChatWorkspace.prepare(context, chat.id)
+        SettingsStore.setActiveWorkspace(context, workspace?.absolutePath.orEmpty())
         turns.clear()
         chat.turns.forEach { saved ->
             turns.add(Turn(saved.prompt, saved.attachments).apply {
@@ -56,10 +86,11 @@ class ChatController(
     }
 
     fun deleteCurrent(turns: MutableList<Turn>) {
-        chatId?.let { ChatStore.delete(context, it) }
-        chatId = null
-        sessionId = null
-        createdAt = 0L
+        chatId?.let {
+            ChatStore.delete(context, it)
+            ChatWorkspace.delete(context, it)
+        }
+        beginNewChat()
         turns.clear()
     }
 
@@ -82,6 +113,7 @@ class ChatController(
                 turns = turns.map {
                     SavedTurn(it.q, it.text, it.status, it.phase, it.attachments, it.generated)
                 },
+                workspace = workspace?.absolutePath,
             ),
         )
     }
@@ -94,10 +126,11 @@ class ChatController(
     ) {
         val text = prompt.trim()
         if (busy || text.isEmpty()) return
-        if (chatId == null) {
-            chatId = ChatStore.newId()
-            createdAt = System.currentTimeMillis()
-        }
+        if (chatId == null) beginNewChat()
+        val selected = usableWorkspace(SettingsStore.activeWorkspace(context))
+        val active = selected ?: workspace ?: ChatWorkspace.prepare(context, chatId)
+        workspace = active
+        SettingsStore.setActiveWorkspace(context, active.absolutePath)
         val turn = Turn(text, attachments)
         val cliPrompt = buildString {
             append(text)
@@ -107,21 +140,28 @@ class ChatController(
                 files.forEach { append("@${it.name}\n") }
             }
         }
-        val workspace = WorkspaceFiles.root(context)
+        val workspace = active
         turns.add(turn)
         busy = true
         scope.launch {
             val before = withContext(Dispatchers.IO) { WorkspaceFiles.snapshot(workspace) }
             try {
                 val next = withContext(Dispatchers.IO) {
-                    ChatClient(context).stream(cliPrompt, sessionId, mode) { event ->
-                        withContext(Dispatchers.Main) { applyEvent(turn, event) }
+                    ChatClient(context).stream(
+                        cliPrompt,
+                        sessionId,
+                        mode,
+                        workspace.absolutePath,
+                    ) { event ->
+                        withContext(Dispatchers.Main) { applyEvent(turn, event, workspace) }
                     }
                 }
                 sessionId = next ?: sessionId
-                turn.generated = withContext(Dispatchers.IO) {
+                val changed = withContext(Dispatchers.IO) {
                     WorkspaceFiles.changedSince(workspace, before)
                 }
+                val known = turn.generated.map { it.path }.toSet()
+                turn.generated = turn.generated + changed.filterNot { it.path in known }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     if (turn.text.isBlank()) {
@@ -147,7 +187,7 @@ class ChatController(
         send(prompt, attachments, turns, mode)
     }
 
-    private fun applyEvent(turn: Turn, event: JSONObject) {
+    private fun applyEvent(turn: Turn, event: JSONObject, workspace: File) {
         when (event.optString("type")) {
             "message" -> {
                 if (event.optString("role") == "assistant") {
@@ -169,7 +209,18 @@ class ChatController(
                 }
             }
             "tool_result" -> {
-                setStatus(turn, "Processing result", "", holdMs = 1200)
+                val output = listOf("output", "result", "content")
+                    .mapNotNull { key -> event.opt(key)?.takeUnless { it == JSONObject.NULL } }
+                    .firstOrNull()
+                val artifacts = ArtifactParser.strings(output)
+                    .flatMap { ArtifactParser.parse(it, workspace) }
+                if (artifacts.isNotEmpty()) {
+                    val known = turn.generated.map { it.path }.toSet()
+                    turn.generated = turn.generated + artifacts.filterNot { it.path in known }
+                    setStatus(turn, "Showing result", "", holdMs = 900)
+                } else {
+                    setStatus(turn, "Processing result", "", holdMs = 1200)
+                }
             }
             "error" -> {
                 val message = event.optString("message")

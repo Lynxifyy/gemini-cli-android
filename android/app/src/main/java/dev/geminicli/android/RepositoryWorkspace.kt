@@ -60,9 +60,15 @@ object RepositoryWorkspace {
         thread(name = "github-clone") {
             val result = runCatching {
                 require(validName.matches(fullName)) { "Invalid repository name" }
-                val root = reposRoot(context)
-                val target = targetFor(root, fullName)
-                val incoming = File(root, ".incoming-${System.nanoTime()}")
+                val active = SettingsStore.activeWorkspace(context)
+                val target = if (active.isNotBlank()) {
+                    File(active, "repo").canonicalFile
+                } else {
+                    targetFor(reposRoot(context), fullName)
+                }
+                val parent = target.parentFile ?: throw IllegalStateException("Unsafe repository path")
+                parent.mkdirs()
+                val incoming = File(parent, ".incoming-${System.nanoTime()}")
                 incoming.deleteRecursively()
                 incoming.mkdirs()
                 onProgress("Downloading $fullName")
@@ -72,7 +78,7 @@ object RepositoryWorkspace {
                     onProgress("Extracting safely")
                     unzip(zip, incoming)
                     if (target.exists()) {
-                        val old = File(root, ".old-${System.nanoTime()}")
+                        val old = File(parent, ".old-${System.nanoTime()}")
                         if (!target.renameTo(old)) target.deleteRecursively()
                         if (!incoming.renameTo(target)) {
                             old.deleteRecursively()

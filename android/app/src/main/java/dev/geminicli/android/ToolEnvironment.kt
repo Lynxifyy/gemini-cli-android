@@ -104,6 +104,7 @@ object ToolEnvironment {
             "diagnose_code", "codecheck", "ast_query", "incremental_verify",
             "auto_bisect", "fuzz_harness", "term_mux", "render_ui_snapshot",
             "inspect_layout_hierarchy", "gen_asset_pipeline",
+            "show_file", "show_image", "github",
             "python3", "git", "cmake", "ninja", "clang",
         )
         return names.map { name ->
@@ -227,26 +228,37 @@ object ToolEnvironment {
             fi
             BODY="${'$'}(mktemp)"
             OUT="${'$'}(mktemp)"
+            ARGS="${'$'}(mktemp)"
             printf '%s' "${'$'}CODE" > "${'$'}BODY"
+            if [ -n "${'$'}FILE" ]; then
+              printf '%s\n' "${'$'}FILE" "${'$'}@" > "${'$'}ARGS"
+            else
+              printf '%s\n' "${'$'}@" > "${'$'}ARGS"
+            fi
             "${'$'}BIN/busybox" wget -q -O "${'$'}OUT" --post-file="${'$'}BODY" \
-              "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN&check=${'$'}CHECK"
+              "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN&check=${'$'}CHECK&cwd=${'$'}PWD&argsFile=${'$'}ARGS"
             RC=${'$'}?
             STATUS="${'$'}("${'$'}BIN/sed" -n 's/^__GEMINI_NODE_EXIT__://p' "${'$'}OUT" | tail -1)"
             "${'$'}BIN/sed" '/^__GEMINI_NODE_EXIT__:/d' "${'$'}OUT"
-            rm -f "${'$'}BODY" "${'$'}OUT"
+            rm -f "${'$'}BODY" "${'$'}OUT" "${'$'}ARGS"
             if [ -n "${'$'}STATUS" ]; then
               exit "${'$'}STATUS"
             fi
             exit ${'$'}RC
             """.trimIndent() + "\n",
         )
-        listOf("jszip.min.js", "zip.js", "agent-tools.js", "github-tools.js").forEach { name ->
+        listOf(
+            "jszip.min.js" to "jszip.min.js",
+            "zip.js" to "zip.js",
+            "agent-tools.js" to "agent-tools.cjs",
+            "github-tools.js" to "github-tools.cjs",
+        ).forEach { (asset, name) ->
             try {
-                context.assets.open("$ASSET_ROOT/$name").use { input ->
+                context.assets.open("$ASSET_ROOT/$asset").use { input ->
                     FileOutputStream(File(bin, name)).use { output -> copy(input, output) }
                 }
             } catch (error: IOException) {
-                Log.w(TAG, "Could not install $name", error)
+                Log.w(TAG, "Could not install $asset", error)
             }
         }
         writeScript(
@@ -258,15 +270,17 @@ object ToolEnvironment {
             "ask_question" to "ask",
             "game" to "game",
             "create_file" to "create",
+            "show_file" to "showfile",
+            "show_image" to "showimage",
         ).forEach { (name, command) ->
             writeScript(
                 File(bin, name),
-                "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/agent-tools.js\" $command \"\$@\"\n",
+                "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/agent-tools.cjs\" $command \"\$@\"\n",
             )
         }
         writeScript(
             File(bin, "github"),
-            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/github-tools.js\" \"\$@\"\n",
+            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/github-tools.cjs\" \"\$@\"\n",
         )
         writeScript(
             File(bin, "mkzip"),

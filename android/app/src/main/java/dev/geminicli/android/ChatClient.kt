@@ -14,6 +14,7 @@ class ChatClient(private val context: Context) {
         prompt: String,
         sessionId: String?,
         mode: String = "chat",
+        workspace: String? = null,
         onEvent: suspend (JSONObject) -> Unit,
     ): String? {
         val port = RuntimeState.port
@@ -39,8 +40,10 @@ class ChatClient(private val context: Context) {
                 put("model", SettingsStore.model(context))
                 put("approvalMode", SettingsStore.approvalMode(context))
                 put("mode", if (mode == "task") "task" else "chat")
-                SettingsStore.activeWorkspace(context).takeIf { it.isNotBlank() }
+                workspace?.takeIf { it.isNotBlank() }
                     ?.let { put("workspace", it) }
+                    ?: SettingsStore.activeWorkspace(context).takeIf { it.isNotBlank() }
+                        ?.let { put("workspace", it) }
                 GithubStore.token(context).takeIf { it.isNotBlank() }
                     ?.let { put("githubToken", it) }
             }

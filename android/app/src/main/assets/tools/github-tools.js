@@ -2,7 +2,7 @@
 
 /*
  * GitHub repository tools for the connected account.
- * Commands: repos, tree, read, write, push.
+ * Commands: status, repos, tree, branches, issues, prs, read, write, create-pr, search, push.
  */
 
 const fs = require('node:fs');
@@ -89,6 +89,71 @@ async function treeCommand() {
   }
 }
 
+async function statusCommand() {
+  const user = await api('/user');
+  console.log(`signed in as ${user.login} (${user.name || user.login})`);
+  try {
+    const installations = await api('/user/installations');
+    console.log(`installations: ${installations.total_count || 0}`);
+    for (const item of installations.installations || []) {
+      console.log(`  ${item.account && item.account.login ? item.account.login : item.id}\t${item.id}`);
+    }
+  } catch (error) {
+    console.log(`installations: unavailable (${error.message})`);
+  }
+}
+
+async function branchesCommand() {
+  const repo = process.argv[3];
+  if (!repo) return fail('usage: github branches OWNER/REPO');
+  const list = await api(`/repos/${repo}/branches?per_page=100`);
+  for (const branch of list) console.log(`${branch.name}\t${branch.commit && branch.commit.sha ? branch.commit.sha.slice(0, 12) : ''}`);
+}
+
+async function issuesCommand() {
+  const repo = process.argv[3];
+  const state = process.argv[4] || 'open';
+  if (!repo) return fail('usage: github issues OWNER/REPO [open|closed|all]');
+  const list = await api(`/repos/${repo}/issues?state=${encodeURIComponent(state)}&per_page=50`);
+  for (const issue of list) {
+    if (issue.pull_request) continue;
+    console.log(`#${issue.number}\t${issue.state}\t${issue.title}`);
+  }
+}
+
+async function prsCommand() {
+  const repo = process.argv[3];
+  const state = process.argv[4] || 'open';
+  if (!repo) return fail('usage: github prs OWNER/REPO [open|closed|all]');
+  const list = await api(`/repos/${repo}/pulls?state=${encodeURIComponent(state)}&per_page=50`);
+  for (const pr of list) {
+    console.log(`#${pr.number}\t${pr.state}\t${pr.title}\t${pr.head && pr.head.ref ? pr.head.ref : ''} -> ${pr.base && pr.base.ref ? pr.base.ref : ''}`);
+  }
+}
+
+async function createPrCommand() {
+  const repo = process.argv[3];
+  const head = process.argv[4];
+  const base = process.argv[5];
+  const title = process.argv[6];
+  if (!repo || !head || !base || !title) {
+    return fail('usage: github create-pr OWNER/REPO HEAD BASE TITLE < body');
+  }
+  const body = fs.readFileSync(0, 'utf8');
+  const pr = await api(`/repos/${repo}/pulls`, {
+    method: 'POST',
+    body: JSON.stringify({ title, head, base, body }),
+  });
+  console.log(`${pr.html_url}`);
+}
+
+async function searchCommand() {
+  const query = process.argv.slice(3).join(' ').trim();
+  if (!query) return fail('usage: github search QUERY');
+  const result = await api(`/search/repositories?q=${encodeURIComponent(query)}&per_page=20`);
+  for (const repo of result.items || []) console.log(`${repo.full_name}\t${repo.stargazers_count}\t${repo.description || ''}`);
+}
+
 async function reposCommand() {
   const list = await api('/user/repos?per_page=100&sort=updated');
   for (const repo of list) {
@@ -146,12 +211,18 @@ async function pushCommand() {
 
 async function main() {
   const command = process.argv[2] || 'help';
+  if (command === 'status') return statusCommand();
   if (command === 'repos') return reposCommand();
   if (command === 'tree') return treeCommand();
+  if (command === 'branches') return branchesCommand();
+  if (command === 'issues') return issuesCommand();
+  if (command === 'prs') return prsCommand();
   if (command === 'read') return readCommand();
   if (command === 'write') return writeCommand();
+  if (command === 'create-pr') return createPrCommand();
+  if (command === 'search') return searchCommand();
   if (command === 'push') return pushCommand();
-  console.log('usage: github <repos|tree|read|write|push> ...');
+  console.log('usage: github <status|repos|tree|branches|issues|prs|read|write|create-pr|search|push> ...');
 }
 
 main().catch((error) => fail(error.message || String(error)));

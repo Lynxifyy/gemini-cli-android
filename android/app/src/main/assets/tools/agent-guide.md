@@ -76,8 +76,20 @@ printf '%s' "$CONTENT" | create_file path/to/file.txt
 mkzip -r resource-pack.zip pack.mcmeta assets data
 ```
 
-`create_file` creates parent folders and refuses paths outside the workspace. `mkzip` is the
-same recursive ZIP writer as `zip`; it preserves the folder layout the game expects.
+`create_file` creates parent folders and refuses paths outside the workspace. It also emits a
+`show_file` card automatically. `mkzip` is the same recursive ZIP writer as `zip`; it preserves
+the folder layout the game expects.
+
+Show an existing file or image at the end of the response:
+
+```sh
+show_file path/to/report.pdf
+show_image path/to/preview.png
+```
+
+`show_file` renders a rounded file card with the name, size and download button. `show_image`
+renders the image with a download button in its top-right corner. Both commands only accept
+files inside the current workspace.
 
 ## Track long tasks
 
@@ -117,10 +129,15 @@ When Rustbucket contributes, credit it by name in the final response.
 ## GitHub repository work
 
 ```sh
+github status
 github repos
 github tree OWNER/REPO
+github branches OWNER/REPO
+github issues OWNER/REPO [open|closed]
+github prs OWNER/REPO [open|closed]
 github read OWNER/REPO path/to/file
 printf '%s' "$CONTENT" | github write OWNER/REPO path/to/file "Update file"
+printf '%s' "$BODY" | github create-pr OWNER/REPO HEAD BASE "Title"
 github push OWNER/REPO "Describe the change"
 ```
 

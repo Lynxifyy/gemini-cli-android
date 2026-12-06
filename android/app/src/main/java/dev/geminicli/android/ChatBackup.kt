@@ -11,14 +11,15 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Google Drive app-data backup for chat history.
+ * Google Drive app-data backup for chats and the linked GitHub identity.
  *
- * The backup lives in the hidden appDataFolder, so it is tied to the signed-in
- * Google account without appearing in the user's normal Drive.
+ * The files live in the hidden appDataFolder, so they are tied to the signed-in
+ * Google account and restore after signing in once on another device.
  */
 object ChatBackup {
     private const val TAG = "GeminiBackup"
-    private const val FILE_NAME = "gemini-chats.json"
+    private const val CHAT_FILE = "gemini-chats.json"
+    private const val ACCOUNT_FILE = "gemini-account.json"
     private const val DRIVE = "https://www.googleapis.com/drive/v3"
     private const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
 
@@ -43,6 +44,24 @@ object ChatBackup {
         }
     }
 
+    /** Removes the linked GitHub identity from the account backup. */
+    fun clearAccount(context: Context) {
+        val app = context.applicationContext
+        val cached = GoogleSessionStore.cachedAccessToken(app)
+        val refresh = GoogleSessionStore.refreshToken(app)
+        if (cached == null && refresh.isBlank()) return
+        worker.execute {
+            val token = if (refresh.isNotBlank()) {
+                GoogleSessionStore.accessTokenForRefresh(app, refresh, persist = false) ?: cached
+            } else {
+                cached
+            } ?: return@execute
+            runCatching {
+                findFile(token, ACCOUNT_FILE)?.let { deleteFile(token, it) }
+            }.onFailure { Log.w(TAG, "Could not remove account backup", it) }
+        }
+    }
+
     /** Java-friendly backup that returns whether the upload succeeded. */
     fun backupNow(context: Context): Boolean = runCatching {
         upload(context.applicationContext)
@@ -51,31 +70,62 @@ object ChatBackup {
     /** Java-friendly restore that throws instead of exposing kotlin.Result. */
     fun restoreCount(context: Context): Int = restore(context).getOrThrow()
 
-    /** Downloads the account backup and merges it with local chats. */
+    /** Downloads the account backup and merges it with local chats and GitHub identity. */
     fun restore(context: Context): Result<Int> = runCatching {
         val app = context.applicationContext
         val token = GoogleSessionStore.accessToken(app)
             ?: throw IllegalStateException("Sign in with Google to restore chats")
-        val fileId = findFile(token) ?: return@runCatching 0
-        val raw = get("$DRIVE/files/$fileId?alt=media", token)
-        ChatStore.mergeRemote(app, raw)
+        var count = 0
+        findFile(token, CHAT_FILE)?.let { fileId ->
+            val raw = get("$DRIVE/files/$fileId?alt=media", token)
+            count = ChatStore.mergeRemote(app, raw)
+        }
+        findFile(token, ACCOUNT_FILE)?.let { fileId ->
+            val raw = get("$DRIVE/files/$fileId?alt=media", token)
+            if (GithubStore.restoreAccount(app, raw)) {
+                val email = GoogleSessionStore.email(app)
+                if (email.isNotBlank()) GithubStore.setLinkedEmail(app, email)
+            }
+        }
+        if (GithubStore.connected) {
+            val email = GoogleSessionStore.email(app)
+            if (email.isNotBlank()) GithubStore.setLinkedEmail(app, email)
+        }
+        count
     }
 
     private fun upload(context: Context) {
         if (!GoogleSessionStore.isSignedIn(context)) return
         val token = GoogleSessionStore.accessToken(context)
             ?: throw IllegalStateException("Google session expired")
-        val payload = ChatStore.export(context).toByteArray(Charsets.UTF_8)
-        val existing = findFile(token)
-        if (existing == null) {
-            createFile(token, payload)
+        uploadFile(
+            context,
+            token,
+            CHAT_FILE,
+            ChatStore.export(context).toByteArray(Charsets.UTF_8),
+        )
+        if (GithubStore.connected) {
+            val email = GoogleSessionStore.email(context)
+            if (email.isNotBlank()) GithubStore.setLinkedEmail(context, email)
+            uploadFile(
+                context,
+                token,
+                ACCOUNT_FILE,
+                GithubStore.exportAccount().toByteArray(Charsets.UTF_8),
+            )
         } else {
-            updateFile(token, existing, payload)
+            findFile(token, ACCOUNT_FILE)?.let { deleteFile(token, it) }
         }
     }
 
-    private fun findFile(token: String): String? {
-        val query = URLEncoder.encode("name='$FILE_NAME' and trashed=false", "UTF-8")
+    private fun uploadFile(context: Context, token: String, name: String, payload: ByteArray) {
+        val existing = findFile(token, name)
+        if (existing == null) createFile(token, name, payload)
+        else updateFile(token, existing, payload)
+    }
+
+    private fun findFile(token: String, name: String): String? {
+        val query = URLEncoder.encode("name='$name' and trashed=false", "UTF-8")
         val raw = get(
             "$DRIVE/files?spaces=appDataFolder&q=$query&fields=files(id,modifiedTime)&pageSize=1",
             token,
@@ -84,10 +134,10 @@ object ChatBackup {
         return files.optJSONObject(0)?.optString("id")?.takeIf { it.isNotBlank() }
     }
 
-    private fun createFile(token: String, payload: ByteArray) {
-        val boundary = "gemini-chat-" + System.nanoTime()
+    private fun createFile(token: String, name: String, payload: ByteArray) {
+        val boundary = "gemini-backup-" + System.nanoTime()
         val metadata = JSONObject().apply {
-            put("name", FILE_NAME)
+            put("name", name)
             put("parents", org.json.JSONArray().put("appDataFolder"))
             put("mimeType", "application/json")
         }.toString()
@@ -119,6 +169,10 @@ object ChatBackup {
         )
     }
 
+    private fun deleteFile(token: String, id: String) {
+        request("$DRIVE/files/$id", token, "DELETE", "application/json", ByteArray(0))
+    }
+
     private fun get(url: String, token: String): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -147,13 +201,15 @@ object ChatBackup {
     ): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
-            doOutput = true
+            doOutput = method != "DELETE"
             connectTimeout = 15000
             readTimeout = 30000
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", contentType)
         }
-        connection.outputStream.use { output: OutputStream -> output.write(body) }
+        if (method != "DELETE") {
+            connection.outputStream.use { output: OutputStream -> output.write(body) }
+        }
         val stream = if (connection.responseCode in 200..299) {
             connection.inputStream
         } else {

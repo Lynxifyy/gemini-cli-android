@@ -137,6 +137,7 @@ if (data.apiKey) {
 if (data.workspace) {
   try {
     process.chdir(data.workspace);
+    process.env.PWD = process.cwd();
   } catch {
     /* keep default cwd */
   }
@@ -147,8 +148,9 @@ const androidTools = [
   'Android toolbelt: use tasklist for multi-step work (the app shows live progress).',
   'Use ask_question only when a choice changes the result; it blocks until the user answers.',
   'Use create_file and mkzip for generated files, and preview HTML/XML in the app.',
+  'After creating any file or image, call show_file PATH or show_image PATH so the app renders a download card at the end of the reply.',
   'Use game minecraft for Minecraft work and research current version facts with web_search/web_fetch.',
-  'If GitHub is connected, use github tree/read/write/push; never push without reviewing files.',
+  'GitHub is connected when GITHUB_TOKEN is set. Use github status, repos, tree, branches, issues, prs, read, write, create-pr and push; never push without reviewing files.',
   'Rustbucket is a native Rust autonomous coding agent available as `rustbucket`. Use `rustbucket assist --task "..."` to audit or plan complex code work, and `rustbucket scan` for a fast workspace map.',
   'If Rustbucket contributes to the answer, credit it explicitly in the final response (for example: "Rustbucket helped with ...").',
 ].join(' ');

@@ -409,6 +409,8 @@ function handleChat(req, res) {
           : CONFIG.workspace;
       const githubToken =
         typeof body.githubToken === 'string' ? body.githubToken : '';
+      if (githubToken) process.env.GITHUB_TOKEN = githubToken;
+      else delete process.env.GITHUB_TOKEN;
 
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
@@ -752,6 +754,23 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 405, { ok: false, error: 'POST required' });
       return;
     }
+    const requestedCwd = url.searchParams.get('cwd') || process.cwd();
+    const toolCwd = path.resolve(requestedCwd);
+    const argsFile = url.searchParams.get('argsFile');
+    let toolArgv = ['node'];
+    const toolRequire = require('module').createRequire(
+      path.join(toolCwd, 'index.js'),
+    );
+    if (argsFile) {
+      try {
+        toolArgv = [
+          'node',
+          ...fs.readFileSync(argsFile, 'utf8').split('\n').filter(Boolean),
+        ];
+      } catch {
+        /* keep a bare argv when the argument file is unavailable */
+      }
+    }
     readBody(req, 2 * 1024 * 1024)
       .then(async (code) => {
         let output = '';
@@ -776,11 +795,11 @@ const server = http.createServer(async (req, res) => {
             warn: capture,
             error: capture,
           },
-          require,
+          require: toolRequire,
           process: {
-            env: process.env,
-            argv: ['node'],
-            cwd: () => process.cwd(),
+            env: Object.assign({}, process.env, { AGENT_CWD: toolCwd }),
+            argv: toolArgv,
+            cwd: () => toolCwd,
             platform: process.platform,
             arch: process.arch,
             version: process.version,

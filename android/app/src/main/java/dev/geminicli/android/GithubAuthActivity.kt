@@ -81,6 +81,11 @@ class GithubAuthActivity : ComponentActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                databaseEnabled = true
+                setSupportMultipleWindows(false)
+                javaScriptCanOpenWindowsAutomatically = false
+                allowFileAccess = false
+                allowContentAccess = false
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             }
@@ -117,6 +122,45 @@ class GithubAuthActivity : ComponentActivity() {
             setTextColor(Color.WHITE)
             textSize = 18f
         }, android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val overflow = android.widget.Button(this).apply {
+            text = "⋮"
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "GitHub sign-in options"
+        }
+        val popup = android.widget.PopupMenu(this, overflow)
+        popup.menu.add(0, 1, 0, "Reload")
+        popup.menu.add(0, 2, 1, "Open in browser")
+        popup.menu.add(0, 3, 2, "Copy link")
+        popup.menu.add(0, 4, 3, "Clear GitHub cookies")
+        popup.menu.add(0, 5, 4, "Cancel")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> { webView?.reload(); true }
+                2 -> {
+                    webView?.url?.let { url ->
+                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                    }
+                    true
+                }
+                3 -> {
+                    val url = webView?.url.orEmpty()
+                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("GitHub sign-in", url))
+                    true
+                }
+                4 -> {
+                    clearGithubCookies()
+                    webView?.reload()
+                    true
+                }
+                5 -> { finish(); true }
+                else -> false
+            }
+        }
+        overflow.setOnClickListener { popup.show() }
+        bar.addView(overflow, android.widget.LinearLayout.LayoutParams(dp(48), dp(48)))
         bar.addView(android.widget.Button(this).apply {
             text = "✕"
             setTextColor(Color.WHITE)
@@ -133,12 +177,32 @@ class GithubAuthActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    private fun clearGithubCookies() {
+        val manager = CookieManager.getInstance()
+        listOf("https://github.com", "https://api.github.com").forEach { site ->
+            manager.getCookie(site)?.split(';')?.forEach { pair ->
+                val name = pair.substringBefore('=').trim()
+                if (name.isNotEmpty()) {
+                    manager.setCookie(site, "$name=; Max-Age=0; path=/")
+                }
+            }
+        }
+        manager.flush()
+    }
+
     private fun handleUrl(url: String?): Boolean {
         if (!GithubAppConfig.callbackMatches(url)) return false
         val uri = android.net.Uri.parse(url)
         val error = uri.getQueryParameter("error")
         if (!error.isNullOrBlank()) {
-            fail(uri.getQueryParameter("error_description") ?: error)
+            runOnUiThread {
+                android.widget.Toast.makeText(
+                    this,
+                    uri.getQueryParameter("error_description") ?: error,
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            }
+            finish()
             return true
         }
         val state = uri.getQueryParameter("state")
@@ -157,6 +221,16 @@ class GithubAuthActivity : ComponentActivity() {
         }
         val code = uri.getQueryParameter("code")
         if (code.isNullOrBlank()) {
+            // Installing the GitHub App returns installation_id and no OAuth code.
+            if (!uri.getQueryParameter("installation_id").isNullOrBlank()) {
+                if (GithubStore.connected) {
+                    setResult(RESULT_OK)
+                    finish()
+                } else {
+                    webView?.loadUrl(GithubAppConfig.authorizeUrl(oauthState))
+                }
+                return true
+            }
             fail("GitHub did not return an authorization code")
             return true
         }
@@ -206,6 +280,10 @@ class GithubAuthActivity : ComponentActivity() {
                     json.optString("refresh_token"),
                     json.optLong("expires_in", 0L) * 1000L + System.currentTimeMillis(),
                 )
+                if (GoogleSessionStore.isSignedIn(this)) {
+                    GithubStore.setLinkedEmail(this, GoogleSessionStore.email(this))
+                    ChatBackup.schedule(this)
+                }
                 val install = GithubAppConfig.installUrl(oauthState)
                 val needsInstall = install.isNotBlank() && GithubStore.installationCount(token) == 0
                 runOnUiThread {
@@ -229,6 +307,10 @@ class GithubAuthActivity : ComponentActivity() {
             val result = GithubStore.signInWithToken(this, token)
             runOnUiThread {
                 if (result.isSuccess) {
+                    if (GoogleSessionStore.isSignedIn(this)) {
+                        GithubStore.setLinkedEmail(this, GoogleSessionStore.email(this))
+                        ChatBackup.schedule(this)
+                    }
                     setResult(RESULT_OK)
                     finish()
                 } else {

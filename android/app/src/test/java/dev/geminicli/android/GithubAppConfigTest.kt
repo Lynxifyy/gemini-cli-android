@@ -20,6 +20,25 @@ class GithubAppConfigTest {
     }
 
     @Test
+    fun acceptsInstallCallbackWithoutCode() {
+        assertTrue(
+            GithubAppConfig.callbackMatches(
+                "https://lynxifyy.github.io/gemini-cli-android/github-callback" +
+                    "?installation_id=189709770&setup_action=install",
+            ),
+        )
+    }
+
+    @Test
+    fun rejectsInstallCallbackOnUntrustedHost() {
+        assertFalse(
+            GithubAppConfig.callbackMatches(
+                "https://evil.example/callback?installation_id=189709770&setup_action=install",
+            ),
+        )
+    }
+
+    @Test
     fun rejectsUrlWithoutCode() {
         assertFalse(
             GithubAppConfig.callbackMatches(

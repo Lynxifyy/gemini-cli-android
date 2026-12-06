@@ -249,12 +249,16 @@ fun GeminiApp(actions: UiActions) {
 
         fun deleteChat(saved: SavedChat) {
             if (chat.currentId() == saved.id) chat.deleteCurrent(turns)
-            else ChatStore.delete(context, saved.id)
+            else {
+                ChatStore.delete(context, saved.id)
+                dev.geminicli.android.ChatWorkspace.delete(context, saved.id)
+            }
             refreshHistory()
         }
 
         fun clearChats() {
             ChatStore.clear(context)
+            dev.geminicli.android.ChatWorkspace.clear(context)
             chat.newChat(emptyList())
             turns.clear()
             draft = ""

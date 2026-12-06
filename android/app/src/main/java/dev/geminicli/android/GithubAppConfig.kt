@@ -35,6 +35,9 @@ object GithubAppConfig {
         val code = uri.getQueryParameter("code")
         val state = uri.getQueryParameter("state")
         val installation = uri.getQueryParameter("installation_id")
-        return !code.isNullOrBlank() && (!state.isNullOrBlank() || !installation.isNullOrBlank())
+        val host = uri.host.orEmpty().lowercase()
+        val trustedHost = host == "github.com" || host.endsWith(".github.com")
+        return trustedHost && (!installation.isNullOrBlank() ||
+            (!code.isNullOrBlank() && (!state.isNullOrBlank() || !installation.isNullOrBlank())))
     }
 }

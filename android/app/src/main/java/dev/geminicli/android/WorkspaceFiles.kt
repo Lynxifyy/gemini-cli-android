@@ -37,14 +37,16 @@ object WorkspaceFiles {
             .map { file ->
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.absolutePath, options)
+                val image = options.outWidth > 0 && options.outHeight > 0
                 Attachment(
                     name = file.relativeTo(root).path,
                     path = file.absolutePath,
                     size = file.length(),
                     success = true,
-                    isImage = options.outWidth > 0 && options.outHeight > 0,
+                    isImage = image,
                     width = options.outWidth,
                     height = options.outHeight,
+                    display = if (image) "image" else "file",
                 )
             }
             .toList()

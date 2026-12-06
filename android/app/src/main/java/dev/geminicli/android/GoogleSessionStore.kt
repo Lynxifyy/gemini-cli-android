@@ -45,6 +45,12 @@ object GoogleSessionStore {
     fun email(context: Context): String =
         prefs(context).getString("googleSessionEmail", "").orEmpty()
 
+    fun cachedAccessToken(context: Context): String? =
+        prefs(context).getString("googleAccessToken", "").orEmpty().takeIf { it.isNotBlank() }
+
+    fun refreshToken(context: Context): String =
+        prefs(context).getString("googleRefreshToken", "").orEmpty()
+
     /** Returns a valid access token, refreshing it when needed. */
     @Synchronized
     fun accessToken(context: Context): String? {
@@ -56,7 +62,12 @@ object GoogleSessionStore {
             return access
         }
         if (refresh.isBlank()) return access.ifBlank { null }
+        return accessTokenForRefresh(context, refresh)
+    }
 
+    /** Exchanges a refresh token even after the local session was cleared. */
+    fun accessTokenForRefresh(context: Context, refresh: String, persist: Boolean = true): String? {
+        if (refresh.isBlank()) return null
         val body = listOf(
             "client_id" to SettingsStore.googleClientId(context),
             "refresh_token" to refresh,
@@ -84,11 +95,13 @@ object GoogleSessionStore {
             val json = JSONObject(response)
             val next = json.optString("access_token")
             if (next.isBlank()) throw IllegalStateException("No access token returned")
-            prefs.edit()
-                .putString("googleAccessToken", next)
-                .putLong("googleExpiresAt", System.currentTimeMillis() +
-                    json.optLong("expires_in", 3600L) * 1000L)
-                .apply()
+            if (persist) {
+                prefs(context).edit()
+                    .putString("googleAccessToken", next)
+                    .putLong("googleExpiresAt", System.currentTimeMillis() +
+                        json.optLong("expires_in", 3600L) * 1000L)
+                    .apply()
+            }
             next
         }.getOrNull()
     }

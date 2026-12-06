@@ -12,6 +12,7 @@ data class Attachment(
     val width: Int = 0,
     val height: Int = 0,
     val error: String = "",
+    val display: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("name", name)
@@ -22,6 +23,7 @@ data class Attachment(
         put("width", width)
         put("height", height)
         put("error", error)
+        put("display", display)
     }
 
     companion object {
@@ -38,6 +40,7 @@ data class Attachment(
                 width = item.optInt("width"),
                 height = item.optInt("height"),
                 error = item.optString("error"),
+                display = item.optString("display"),
             )
         }
     }
