@@ -314,7 +314,7 @@ fun GeminiApp(actions: UiActions) {
         val backToSettings: () -> Unit = { route = "settings" }
         val settingsRoutes = remember {
             setOf(
-                "appearance", "model", "apiKey", "account", "approval", "privacy",
+                "appearance", "model", "apiKey", "account", "github", "approval", "privacy",
                 "workspace", "shell", "terminal", "backend", "about",
             )
         }
@@ -379,6 +379,7 @@ fun GeminiApp(actions: UiActions) {
                 "model" -> ModelSettingsScreen(backToSettings)
                 "apiKey" -> ApiKeyScreen(backToSettings)
                 "account" -> AccountScreen(backToSettings, actions)
+                "github" -> GithubScreen(backToSettings, actions)
                 "approval" -> ApprovalScreen(backToSettings)
                 "privacy" -> PrivacyScreen(backToSettings, actions, { clearChats() })
                 "workspace" -> WorkspaceScreen(backToSettings, actions)

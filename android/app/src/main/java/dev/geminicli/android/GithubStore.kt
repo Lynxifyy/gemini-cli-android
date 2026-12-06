@@ -27,6 +27,8 @@ object GithubStore {
         private set
     var linkedEmail by mutableStateOf("")
         private set
+    var revision by mutableStateOf(0)
+        private set
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -42,6 +44,7 @@ object GithubStore {
         linkedEmail = p.getString("githubLinkedEmail", "").orEmpty()
         refreshValue = p.getString("githubRefreshToken", "").orEmpty()
         expiresValue = p.getLong("githubExpiresAt", 0L)
+        revision++
     }
 
     fun token(context: Context): String {
@@ -146,6 +149,7 @@ object GithubStore {
         refreshValue = ""
         expiresValue = 0L
         linkedEmail = ""
+        revision++
         prefs(context).edit()
             .putString("githubToken", token)
             .putString("githubLogin", login)
@@ -235,6 +239,7 @@ object GithubStore {
         tokenValue = ""
         refreshValue = ""
         expiresValue = 0L
+        revision++
         prefs(context).edit()
             .remove("githubToken")
             .remove("githubLogin")

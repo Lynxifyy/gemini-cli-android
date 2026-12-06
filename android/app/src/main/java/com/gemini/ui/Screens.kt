@@ -365,7 +365,7 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
             if (ProfileStore.signedIn) ProfileStore.email.ifBlank { "Signed in" } else "Not signed in",
         ) { go("account") }
         Nav(Icons.Outlined.Code, "GitHub", if (GithubStore.connected) GithubStore.login else "Not connected") {
-            go("account")
+            go("github")
         }
         Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
         Head("About")
@@ -503,58 +503,6 @@ fun AccountScreen(back: () -> Unit, actions: UiActions) {
             GoogleIcon(20.dp)
             Spacer(Modifier.width(10.dp))
             Text("Sign in with Google")
-        }
-        Head("GitHub")
-        Text(
-            if (GithubStore.connected) {
-                buildString {
-                    append("Connected as ${GithubStore.login}.")
-                    if (GithubStore.linkedEmail.isNotBlank()) {
-                        append(" Linked to ${GithubStore.linkedEmail}; signing in with Google restores this connection.")
-                    } else {
-                        append(" Sign in with Google once to link GitHub to your account.")
-                    }
-                }
-            } else {
-                "Connect GitHub to use repository tools. Sign in with Google once to link and restore the connection."
-            },
-            color = p.sub,
-            fontSize = 13.sp,
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        Button(
-            {
-                if (GithubStore.connected) {
-                    GithubStore.clear(context)
-                    dev.geminicli.android.ChatBackup.schedule(context)
-                    SettingsStore.setActiveWorkspace(context, "")
-                } else {
-                    actions.startGithubSignIn()
-                }
-            },
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-        ) {
-            GithubIcon(20.dp, if (GithubStore.connected) p.text else Color.Black)
-            Spacer(Modifier.width(10.dp))
-            Text(if (GithubStore.connected) "Disconnect GitHub" else "Connect GitHub")
-        }
-        if (!GithubStore.connected && ProfileStore.signedIn) {
-            Text(
-                "Your Google account is ready. Connect GitHub once and it will be restored automatically on your next sign-in.",
-                color = p.accent,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-        }
-        if (GithubStore.connected && dev.geminicli.android.GithubAppConfig.installUrl().isNotBlank()) {
-            OutlinedButton(
-                { actions.openUrl(dev.geminicli.android.GithubAppConfig.installUrl()) },
-                Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                Icon(Icons.Outlined.AddLink, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Install GitHub App on repositories")
-            }
         }
         Head("Developer")
         ToggleRow(

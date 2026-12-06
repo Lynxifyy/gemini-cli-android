@@ -8,6 +8,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.GithubStore
 import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
@@ -46,6 +47,7 @@ class UiSmokeTest {
         context.getSharedPreferences("gemini_settings", 0).edit().clear().commit()
         ChatStore.clear(context)
         ProfileStore.clear(context)
+        GithubStore.load(context)
         SettingsStore.setSetupComplete(context, true)
         RuntimeState.setRuntime(1234, "test-token")
     }
@@ -97,6 +99,15 @@ class UiSmokeTest {
         compose.setContent { GeminiApp(actions) }
         compose.onNodeWithContentDescription("Profile").performClick()
         compose.onNodeWithText("Sign in with Google").assertExists()
+    }
+
+    @Test
+    fun githubScreenOnlyShowsGithubSignIn() {
+        compose.setContent {
+            GeminiTheme(true) { GithubScreen({}, actions) }
+        }
+        compose.onNodeWithText("Connect GitHub").assertExists()
+        compose.onNodeWithText("Sign in with Google").assertDoesNotExist()
     }
 
     @Test

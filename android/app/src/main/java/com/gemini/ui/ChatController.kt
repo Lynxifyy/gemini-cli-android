@@ -8,6 +8,8 @@ import dev.geminicli.android.ArtifactParser
 import dev.geminicli.android.ChatClient
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ChatWorkspace
+import dev.geminicli.android.RateLimit
+import dev.geminicli.android.RateLimitParser
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SavedTurn
 import dev.geminicli.android.SettingsStore
@@ -29,6 +31,7 @@ class ChatController(
     private var createdAt: Long = 0L
     private var statusToken: Int = 0
     private var workspace: File? = null
+    private var rateLimitEvent: RateLimit? = null
 
     init {
         beginNewChat()
@@ -146,15 +149,50 @@ class ChatController(
         scope.launch {
             val before = withContext(Dispatchers.IO) { WorkspaceFiles.snapshot(workspace) }
             try {
-                val next = withContext(Dispatchers.IO) {
-                    ChatClient(context).stream(
-                        cliPrompt,
-                        sessionId,
-                        mode,
-                        workspace.absolutePath,
-                    ) { event ->
-                        withContext(Dispatchers.Main) { applyEvent(turn, event, workspace) }
+                var next: String? = null
+                var attempts = 0
+                while (true) {
+                    rateLimitEvent = null
+                    val result = runCatching {
+                        withContext(Dispatchers.IO) {
+                            ChatClient(context).stream(
+                                cliPrompt,
+                                sessionId,
+                                mode,
+                                workspace.absolutePath,
+                            ) { event ->
+                                withContext(Dispatchers.Main) { applyEvent(turn, event, workspace) }
+                            }
+                        }
                     }
+                    val failure = result.exceptionOrNull()
+                    if (failure != null) {
+                        val rate = RateLimitParser.parse(failure.message)
+                        if (rate == null) throw failure
+                        rateLimitEvent = rate
+                    }
+                    next = result.getOrNull()
+                    val rate = rateLimitEvent
+                    if (rate != null && rate.retryable && attempts < 2) {
+                        attempts++
+                        withContext(Dispatchers.Main) {
+                            turn.text = ""
+                            turn.phase = 1
+                            for (remaining in rate.retryAfterSeconds downTo 1) {
+                                setStatus(turn, "Rate limit reached", "Retrying in ${remaining}s", 0)
+                                delay(1000)
+                            }
+                        }
+                        continue
+                    }
+                    if (rate != null) {
+                        withContext(Dispatchers.Main) {
+                            turn.text = RateLimitParser.friendly(rate)
+                            setStatus(turn, "Rate limit reached", "", 0)
+                            turn.phase = 2
+                        }
+                    }
+                    break
                 }
                 sessionId = next ?: sessionId
                 val changed = withContext(Dispatchers.IO) {
@@ -165,7 +203,12 @@ class ChatController(
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     if (turn.text.isBlank()) {
-                        turn.text = "Could not reach the CLI backend: ${error.message ?: error}"
+                        val rate = RateLimitParser.parse(error.message)
+                        turn.text = if (rate != null) {
+                            RateLimitParser.friendly(rate)
+                        } else {
+                            "Could not reach the CLI backend: ${error.message ?: error}"
+                        }
                     }
                     turn.phase = 2
                 }
@@ -224,11 +267,18 @@ class ChatController(
             }
             "error" -> {
                 val message = event.optString("message")
-                if (message.isNotBlank()) {
-                    if (turn.text.isNotBlank()) turn.text += "\n"
-                    turn.text += message
+                val rate = RateLimitParser.parse(message)
+                if (rate != null) {
+                    rateLimitEvent = rate
+                    turn.text = RateLimitParser.friendly(rate)
+                    setStatus(turn, "Rate limit reached", "", holdMs = 0)
+                } else {
+                    if (message.isNotBlank()) {
+                        if (turn.text.isNotBlank()) turn.text += "\n"
+                        turn.text += message
+                    }
+                    setStatus(turn, "Stopped", "", holdMs = 0)
                 }
-                setStatus(turn, "Stopped", "", holdMs = 0)
                 turn.phase = 2
             }
             "done" -> {
@@ -241,12 +291,19 @@ class ChatController(
             "result" -> {
                 if (event.optString("status") == "error") {
                     val message = event.optJSONObject("error")?.optString("message").orEmpty()
-                    if (message.isNotBlank() && !turn.text.contains(message)) {
+                    val rate = RateLimitParser.parse(message)
+                    if (rate != null) {
+                        rateLimitEvent = rate
+                        turn.text = RateLimitParser.friendly(rate)
+                        setStatus(turn, "Rate limit reached", "")
+                    } else if (message.isNotBlank() && !turn.text.contains(message)) {
                         if (turn.text.isNotBlank()) turn.text += "\n"
                         turn.text += message
+                        setStatus(turn, "Done", "")
                     }
+                } else {
+                    setStatus(turn, "Done", "")
                 }
-                setStatus(turn, "Done", "")
                 turn.phase = 2
             }
         }
