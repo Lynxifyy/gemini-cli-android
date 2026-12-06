@@ -14,7 +14,10 @@ if (data.tmp) {
 }
 if (data.path) process.env.PATH = data.path;
 if (data.tools) process.env.GEMINI_TOOLS_BIN = data.tools;
+if (data.workspace) process.env.GEMINI_WORKSPACE = data.workspace;
 if (data.githubToken) process.env.GITHUB_TOKEN = data.githubToken;
+if (data.rustbucket) process.env.RUSTBUCKET_ACTIVE = '1';
+if (data.model) process.env.GEMINI_MODEL = data.model;
 const post = (stream, chunk) => {
   try {
     parentPort.postMessage({ stream, data: String(chunk) });
@@ -151,8 +154,8 @@ const androidTools = [
   'After creating any file or image, call show_file PATH or show_image PATH so the app renders a download card at the end of the reply.',
   'Use game minecraft for Minecraft work and research current version facts with web_search/web_fetch.',
   'GitHub is connected when GITHUB_TOKEN is set. Use github status, repos, tree, branches, issues, prs, read, write, create-pr and push; never push without reviewing files.',
-  'Rustbucket is a native Rust autonomous coding agent available as `rustbucket`. Use `rustbucket assist --task "..."` to audit or plan complex code work, and `rustbucket scan` for a fast workspace map.',
-  'If Rustbucket contributes to the answer, credit it explicitly in the final response (for example: "Rustbucket helped with ...").',
+  'Rustbucket is an autonomous coding agent. Use `rustbucket assist --task "..."` for end-to-end coding work: it runs a Gemini CLI agent that inspects, edits, tests, and verifies the workspace. Use `rustbucket scan` only for a fast static map.',
+  'If Rustbucket contributes to the answer, credit it explicitly in the final response (for example: "Rustbucket helped with ..."). Do not call Rustbucket from inside a Rustbucket run.',
 ].join(' ');
 const prompt = taskMode
   ? `You are in Task mode. Complete the request end-to-end using tools and file edits as needed. Verify the result, then summarize what you changed. Do not ask follow-up questions unless you are blocked. ${androidTools}\n\nTask:\n${data.prompt}`

@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.geminicli.android.ArtifactParser
+import dev.geminicli.android.Attachment
 import dev.geminicli.android.ChatClient
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ChatWorkspace
 import dev.geminicli.android.RateLimit
 import dev.geminicli.android.RateLimitParser
+import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SavedTurn
 import dev.geminicli.android.SettingsStore
@@ -53,6 +55,7 @@ class ChatController(
         sessionId = null
         workspace = ChatWorkspace.prepare(context, chatId)
         SettingsStore.setActiveWorkspace(context, workspace?.absolutePath.orEmpty())
+        RuntimeState.setCurrentChatId(chatId)
     }
 
     fun currentWorkspace(): File? = workspace
@@ -76,6 +79,7 @@ class ChatController(
         createdAt = chat.createdAt
         workspace = usableWorkspace(chat.workspace) ?: ChatWorkspace.prepare(context, chat.id)
         SettingsStore.setActiveWorkspace(context, workspace?.absolutePath.orEmpty())
+        RuntimeState.setCurrentChatId(chatId)
         turns.clear()
         chat.turns.forEach { saved ->
             turns.add(Turn(saved.prompt, saved.attachments).apply {
@@ -153,6 +157,7 @@ class ChatController(
                 var attempts = 0
                 while (true) {
                     rateLimitEvent = null
+                    withContext(Dispatchers.IO) { ArtifactParser.clearWorkspace(workspace) }
                     val result = runCatching {
                         withContext(Dispatchers.IO) {
                             ChatClient(context).stream(
@@ -196,10 +201,10 @@ class ChatController(
                 }
                 sessionId = next ?: sessionId
                 val changed = withContext(Dispatchers.IO) {
-                    WorkspaceFiles.changedSince(workspace, before)
+                    WorkspaceFiles.changedSince(workspace, before) +
+                        ArtifactParser.parseWorkspace(workspace)
                 }
-                val known = turn.generated.map { it.path }.toSet()
-                turn.generated = turn.generated + changed.filterNot { it.path in known }
+                addArtifacts(turn, changed)
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     if (turn.text.isBlank()) {
@@ -230,6 +235,12 @@ class ChatController(
         send(prompt, attachments, turns, mode)
     }
 
+    private fun addArtifacts(turn: Turn, items: List<Attachment>) {
+        if (items.isEmpty()) return
+        val known = turn.generated.map { it.path }.toMutableSet()
+        turn.generated = turn.generated + items.filter { known.add(it.path) }
+    }
+
     private fun applyEvent(turn: Turn, event: JSONObject, workspace: File) {
         when (event.optString("type")) {
             "message" -> {
@@ -256,10 +267,10 @@ class ChatController(
                     .mapNotNull { key -> event.opt(key)?.takeUnless { it == JSONObject.NULL } }
                     .firstOrNull()
                 val artifacts = ArtifactParser.strings(output)
-                    .flatMap { ArtifactParser.parse(it, workspace) }
+                    .flatMap { ArtifactParser.parse(it, workspace) } +
+                    ArtifactParser.parseWorkspace(workspace)
                 if (artifacts.isNotEmpty()) {
-                    val known = turn.generated.map { it.path }.toSet()
-                    turn.generated = turn.generated + artifacts.filterNot { it.path in known }
+                    addArtifacts(turn, artifacts)
                     setStatus(turn, "Showing result", "", holdMs = 900)
                 } else {
                     setStatus(turn, "Processing result", "", holdMs = 1200)

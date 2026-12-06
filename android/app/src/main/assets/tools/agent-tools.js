@@ -2,18 +2,20 @@
 
 /*
  * Small agent-facing tools that bridge the Gemini CLI to the Android UI.
- * The wrappers set AGENT_CWD to the active workspace.
+ * AGENT_CWD is the shell directory; GEMINI_WORKSPACE is the active workspace.
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 const CWD = process.env.AGENT_CWD || process.cwd();
-const META = path.join(CWD, '.gemini');
+const WORKSPACE = process.env.GEMINI_WORKSPACE || CWD;
+const META = path.join(WORKSPACE, '.gemini');
 const TASKS = path.join(META, 'tasks.json');
 const QUESTION = path.join(META, 'question.json');
 const ANSWER = path.join(META, 'answer.json');
 const ARTIFACT_MARKER = '__GEMINI_ARTIFACT__';
+const ARTIFACTS = path.join(META, 'artifacts.jsonl');
 const IMAGE_EXT = /^(png|jpe?g|gif|webp|bmp|svg)$/i;
 
 function ensureMeta() {
@@ -168,12 +170,13 @@ function insideWorkspace(relative) {
 }
 
 function artifact(target, absolute, forcedKind) {
-  const relative = path.relative(CWD, absolute).split(path.sep).join('/');
-  if (!insideWorkspace(path.relative(CWD, absolute))) {
+  const workspaceRelative = path.relative(WORKSPACE, absolute);
+  if (!insideWorkspace(workspaceRelative)) {
     console.error('refusing to show a file outside the workspace');
     process.exitCode = 2;
     return false;
   }
+  const relative = workspaceRelative.split(path.sep).join('/');
   let stat;
   try {
     stat = fs.statSync(absolute);
@@ -189,14 +192,19 @@ function artifact(target, absolute, forcedKind) {
   }
   const extension = path.extname(absolute).slice(1);
   const kind = forcedKind || (IMAGE_EXT.test(extension) ? 'image' : 'file');
-  console.log(
-    `${ARTIFACT_MARKER}${JSON.stringify({
-      kind,
-      path: relative,
-      name: relative,
-      size: stat.size,
-    })}`,
-  );
+  const record = {
+    kind,
+    path: relative,
+    name: relative,
+    size: stat.size,
+  };
+  console.log(`${ARTIFACT_MARKER}${JSON.stringify(record)}`);
+  ensureMeta();
+  try {
+    fs.appendFileSync(ARTIFACTS, `${JSON.stringify(record)}\n`);
+  } catch (error) {
+    console.error(`could not record artifact: ${error.message}`);
+  }
   return true;
 }
 
@@ -208,8 +216,7 @@ function showCommand(kind) {
     return;
   }
   const absolute = path.resolve(CWD, target);
-  const relative = path.relative(path.resolve(CWD), absolute);
-  if (!insideWorkspace(relative)) {
+  if (!insideWorkspace(path.relative(WORKSPACE, absolute))) {
     console.error('refusing to show a file outside the workspace');
     process.exitCode = 2;
     return;
@@ -225,8 +232,7 @@ function createFileCommand() {
     return;
   }
   const absolute = path.resolve(CWD, target);
-  const relative = path.relative(path.resolve(CWD), absolute);
-  if (!insideWorkspace(relative)) {
+  if (!insideWorkspace(path.relative(WORKSPACE, absolute))) {
     console.error('refusing to write outside the workspace');
     process.exitCode = 2;
     return;
@@ -236,7 +242,7 @@ function createFileCommand() {
     : fs.readFileSync(0, 'utf8');
   fs.mkdirSync(path.dirname(absolute), { recursive: true });
   fs.writeFileSync(absolute, content);
-  console.log(`created ${path.relative(CWD, absolute)} (${Buffer.byteLength(content)} bytes)`);
+  console.log(`created ${path.relative(WORKSPACE, absolute)} (${Buffer.byteLength(content)} bytes)`);
   artifact(target, absolute);
 }
 

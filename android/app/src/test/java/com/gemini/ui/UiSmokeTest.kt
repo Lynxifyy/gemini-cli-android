@@ -1,13 +1,16 @@
 package com.gemini.ui
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.ChatWorkspace
 import dev.geminicli.android.GithubStore
 import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
@@ -50,6 +53,7 @@ class UiSmokeTest {
         GithubStore.load(context)
         SettingsStore.setSetupComplete(context, true)
         RuntimeState.setRuntime(1234, "test-token")
+        RuntimeState.setCurrentChatId(null)
     }
 
     @Test
@@ -117,6 +121,37 @@ class UiSmokeTest {
         }
         compose.onNodeWithText("hi and code").assertExists()
         compose.onNodeWithText("**hi** and `code`").assertDoesNotExist()
+    }
+
+    @Test
+    fun workspaceDropdownListsEachChatWorkspace() {
+        val context = RuntimeEnvironment.getApplication()
+        val first = ChatWorkspace.prepare(context, "chat-a")
+        val second = ChatWorkspace.prepare(context, "chat-b")
+        listOf("chat-a" to "Chat A", "chat-b" to "Chat B").forEach { (id, title) ->
+            ChatStore.save(
+                context,
+                SavedChat(
+                    id = id,
+                    title = title,
+                    createdAt = 1,
+                    updatedAt = if (id == "chat-a") 1 else 2,
+                    sessionId = null,
+                    model = "auto",
+                    mode = "chat",
+                    turns = listOf(SavedTurn("hello", "done", "Thinking", 2)),
+                    workspace = if (id == "chat-a") first.absolutePath else second.absolutePath,
+                ),
+            )
+        }
+        RuntimeState.setCurrentChatId("chat-a")
+        compose.setContent {
+            GeminiTheme(true) { WorkspaceScreen({}, actions) }
+        }
+        compose.onNodeWithText("Chat A").performClick()
+        compose.onNodeWithText("Chat B").assertExists()
+        compose.onNodeWithText("Chat B").performClick()
+        compose.onAllNodesWithText(second.absolutePath).onFirst().assertExists()
     }
 
     @Test

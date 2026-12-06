@@ -113,18 +113,20 @@ changes the result and you cannot infer the answer from the workspace.
 
 ## Rustbucket
 
-Rustbucket is the native Rust coding agent. It scans the workspace, reviews risky code, runs
-detected tests with `--run-checks`, writes `.gemini/rustbucket-report.md`, and records its credit.
+Rustbucket is an autonomous coding agent. `rustbucket assist --task "..."` starts a separate
+Gemini CLI task that inspects the workspace, edits files, runs commands and tests, fixes failures,
+and reports the verification it performed. The native binary remains available for fast scans.
 
 ```sh
 rustbucket scan
 rustbucket review
 rustbucket assist --task "fix the failing build"
-rustbucket assist --task "audit this repository" --run-checks
+rustbucket assist --task "add tests and verify the change"
 rustbucket task --name "Rustbucket audit" --progress 100 --status done
 ```
 
-When Rustbucket contributes, credit it by name in the final response.
+Rustbucket runs with its own agent guard, so it cannot call itself recursively. When Rustbucket
+contributes, credit it by name in the final response.
 
 ## GitHub repository work
 

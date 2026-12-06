@@ -20,8 +20,9 @@ ADB session is needed after installation.
 - Google sign-in with optional Google Drive app-data chat backup, and GitHub App
   user authorization (personal access token fallback) for repository workspace
   download/push tools.
-- Rustbucket: a native Rust autonomous coding agent that scans, reviews, safely
-  fixes whitespace, runs detected checks, and records credit for Gemini.
+- Rustbucket: an autonomous coding agent that runs a separate Gemini CLI task to
+  inspect, edit, test, and verify the workspace. A native scanner remains
+  available for fast reviews and workspace maps.
 - Live task sidebar for agent tools, live question cards, generated-file cards
   with preview/download actions, and in-app file previews.
 - Repository picker with search, private-repo badges, safe ZIP extraction, and

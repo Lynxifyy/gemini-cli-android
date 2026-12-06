@@ -49,6 +49,7 @@ if (CONFIG.tmp) {
 }
 if (CONFIG.path) process.env.PATH = CONFIG.path;
 if (CONFIG.tools) process.env.GEMINI_TOOLS_BIN = CONFIG.tools;
+if (CONFIG.workspace) process.env.GEMINI_WORKSPACE = CONFIG.workspace;
 process.env.GEMINI_NODE_PORT = String(CONFIG.port);
 process.env.GEMINI_NODE_TOKEN = CONFIG.token;
 // clipboardy refuses to load on Android without a Termux marker.
@@ -370,10 +371,6 @@ function sendSse(res, event, payload) {
 }
 
 function handleChat(req, res) {
-  if (activeChat) {
-    sendJson(res, 409, { ok: false, error: 'A chat turn is already running.' });
-    return;
-  }
   readBody(req, 512 * 1024)
     .then((raw) => {
       let body;
@@ -386,6 +383,15 @@ function handleChat(req, res) {
       const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
       if (!prompt) {
         sendJson(res, 400, { ok: false, error: 'prompt is required' });
+        return;
+      }
+      const independent = body.independent === true;
+      const rustbucket = body.rustbucket === true;
+      if (activeChat && !independent) {
+        sendJson(res, 409, {
+          ok: false,
+          error: 'A chat turn is already running.',
+        });
         return;
       }
       const sessionId =
@@ -407,6 +413,10 @@ function handleChat(req, res) {
         typeof body.workspace === 'string' && body.workspace
           ? body.workspace
           : CONFIG.workspace;
+      if (workspace) {
+        CONFIG.workspace = workspace;
+        process.env.GEMINI_WORKSPACE = workspace;
+      }
       const githubToken =
         typeof body.githubToken === 'string' ? body.githubToken : '';
       if (githubToken) process.env.GITHUB_TOKEN = githubToken;
@@ -443,6 +453,7 @@ function handleChat(req, res) {
           mode,
           workspace,
           githubToken,
+          rustbucket,
           geminiHome: CONFIG.geminiHome,
           home: CONFIG.home,
           tmp: CONFIG.tmp,
@@ -450,7 +461,7 @@ function handleChat(req, res) {
           tools: CONFIG.tools,
         },
       });
-      activeChat = worker;
+      if (!independent) activeChat = worker;
 
       const finish = (code) => {
         if (finished) return;

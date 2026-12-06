@@ -37,6 +37,8 @@ object RuntimeState {
         private set
     var repositoryError by mutableStateOf<String?>(null)
         private set
+    var activeChatId by mutableStateOf<String?>(null)
+        private set
 
     fun setRuntime(port: Int, token: String) {
         this.port = port
@@ -84,6 +86,10 @@ object RuntimeState {
 
     fun bumpHistory() {
         historyRevision++
+    }
+
+    fun setCurrentChatId(id: String?) {
+        activeChatId = id
     }
 
     fun openRepositoryPicker() {

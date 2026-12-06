@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.2 (2026-12-06)
+
+### Fixed
+
+- `show_file` and `show_image` now record artifacts in the chat workspace as
+  well as printing markers, so generated files still appear when shell output is
+  truncated or rewritten by the CLI. Artifact state is cleared per turn.
+- The Settings Workspace tab now has a chat dropdown that lists every saved chat
+  and its workspace, and lets you preview or delete files in that chat's
+  workspace without switching chats.
+- Tool wrappers resolve the real shell working directory, so `@file` paths and
+  generated files land in the workspace even after a `cd`.
+
+### Changed
+
+- Rustbucket is now an autonomous coding agent: `rustbucket assist --task "..."`
+  runs a separate Gemini CLI task that inspects, edits, tests, and verifies the
+  workspace. `rustbucket scan` and `rustbucket review` remain available as fast
+  native helpers. Nested Rustbucket runs are blocked.
+
 ## 1.5.2 (2026-12-06)
 
 ### Fixed

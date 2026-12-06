@@ -30,8 +30,8 @@ android {
         applicationId 'dev.geminicli.android'
         minSdk 24
         targetSdk 35
-        versionCode 18
-        versionName '1.6.1'
+        versionCode 19
+        versionName '1.6.2'
 
         buildConfigField 'String', 'GOOGLE_OAUTH_CLIENT_ID', buildConfigString(googleOauthClientId)
         buildConfigField 'String', 'GOOGLE_OAUTH_REDIRECT_URI', buildConfigString(googleOauthRedirect)

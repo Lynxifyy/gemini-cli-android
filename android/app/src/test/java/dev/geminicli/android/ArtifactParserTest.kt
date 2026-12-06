@@ -28,6 +28,21 @@ class ArtifactParserTest {
     }
 
     @Test
+    fun parsesWorkspaceArtifactLogAndClearsIt() {
+        val root = File.createTempFile("artifact-log", "").apply { delete(); mkdirs() }
+        val meta = File(root, ".gemini").apply { mkdirs() }
+        File(root, "report.txt").writeText("hello")
+        File(meta, "artifacts.jsonl").writeText(
+            """{"kind":"file","path":"report.txt","name":"report.txt","size":5}\n""",
+        )
+        val parsed = ArtifactParser.parseWorkspace(root)
+        assertEquals(listOf("report.txt"), parsed.map { it.name })
+        ArtifactParser.clearWorkspace(root)
+        assertTrue(ArtifactParser.parseWorkspace(root).isEmpty())
+        root.deleteRecursively()
+    }
+
+    @Test
     fun ignoresPathsOutsideWorkspace() {
         val root = File.createTempFile("artifact", "").apply { delete(); mkdirs() }
         val outside = File.createTempFile("outside", ".txt").apply { writeText("no") }

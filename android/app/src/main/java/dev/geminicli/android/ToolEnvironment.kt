@@ -119,7 +119,7 @@ object ToolEnvironment {
     private fun installAssets(context: Context, abi: String, bin: File, lib: File) {
         val marker = File(bin, ".tools-${BuildConfig.VERSION_CODE}")
         if (marker.isFile && File(bin, "busybox").isFile && File(bin, "make").isFile &&
-            File(bin, "rustterm").isFile && File(bin, "rustbucket").isFile
+            File(bin, "rustterm").isFile && File(bin, "rustbucket-native").isFile
         ) {
             return
         }
@@ -127,14 +127,14 @@ object ToolEnvironment {
         copyAsset(context, "$assetDir/busybox", File(bin, "busybox"))
         copyAsset(context, "$assetDir/make", File(bin, "make"))
         copyAsset(context, "$assetDir/rustterm", File(bin, "rustterm"))
-        copyAsset(context, "$assetDir/rustbucket", File(bin, "rustbucket"))
+        copyAsset(context, "$assetDir/rustbucket", File(bin, "rustbucket-native"))
         copyAsset(context, "$assetDir/libbusybox.so", File(lib, "libbusybox.so.1.38.0"))
         copyAsset(context, "$assetDir/libandroid-selinux.so", File(lib, "libandroid-selinux.so"))
         copyAsset(context, "$assetDir/libpcre2-8.so", File(lib, "libpcre2-8.so"))
         File(bin, "busybox").setExecutable(true, false)
         File(bin, "make").setExecutable(true, false)
         File(bin, "rustterm").setExecutable(true, false)
-        File(bin, "rustbucket").setExecutable(true, false)
+        File(bin, "rustbucket-native").setExecutable(true, false)
         try {
             marker.writeText("ok")
         } catch (error: IOException) {
@@ -172,7 +172,7 @@ object ToolEnvironment {
                 done
                 [ -n "${'$'}INPUT" ] && cat > "${'$'}INPUT"
                 printf '%s\n' "${command}" "${'$'}@" > "${'$'}ARGS"
-                printf "process.env.CODEINTEL_ARGS_FILE='%s'; process.env.CODEINTEL_CWD='%s'; process.env.GEMINI_CODEINTEL_ROOT='%s'; process.env.CODEINTEL_STDIN_FILE='%s';\n" "${'$'}ARGS" "${'$'}PWD" "${'$'}ROOT" "${'$'}INPUT" > "${'$'}BODY"
+                printf "process.env.CODEINTEL_ARGS_FILE='%s'; process.env.CODEINTEL_CWD='%s'; process.env.GEMINI_CODEINTEL_ROOT='%s'; process.env.CODEINTEL_STDIN_FILE='%s';\n" "${'$'}ARGS" "${'$'}(pwd)" "${'$'}ROOT" "${'$'}INPUT" > "${'$'}BODY"
                 cat "${'$'}ROOT/codeintel.js" >> "${'$'}BODY"
                 "${'$'}BIN/node" "${'$'}BODY"
                 RC=${'$'}?
@@ -236,7 +236,7 @@ object ToolEnvironment {
               printf '%s\n' "${'$'}@" > "${'$'}ARGS"
             fi
             "${'$'}BIN/busybox" wget -q -O "${'$'}OUT" --post-file="${'$'}BODY" \
-              "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN&check=${'$'}CHECK&cwd=${'$'}PWD&argsFile=${'$'}ARGS"
+              "http://127.0.0.1:${'$'}PORT/tool/node?token=${'$'}TOKEN&check=${'$'}CHECK&cwd=${'$'}(pwd)&argsFile=${'$'}ARGS"
             RC=${'$'}?
             STATUS="${'$'}("${'$'}BIN/sed" -n 's/^__GEMINI_NODE_EXIT__://p' "${'$'}OUT" | tail -1)"
             "${'$'}BIN/sed" '/^__GEMINI_NODE_EXIT__:/d' "${'$'}OUT"
@@ -252,6 +252,7 @@ object ToolEnvironment {
             "zip.js" to "zip.js",
             "agent-tools.js" to "agent-tools.cjs",
             "github-tools.js" to "github-tools.cjs",
+            "rustbucket-agent.js" to "rustbucket-agent.cjs",
         ).forEach { (asset, name) ->
             try {
                 context.assets.open("$ASSET_ROOT/$asset").use { input ->
@@ -263,7 +264,7 @@ object ToolEnvironment {
         }
         writeScript(
             File(bin, "zip"),
-            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nCODE=\"\$(cat \"\$BIN/zip.js\")\"\nCODE=\"process.env.ZIP_ARGS = \\\"\$*\\\"; process.env.ZIP_CWD = \\\"\$PWD\\\"; \$CODE\"\nexec \"\$BIN/node\" -e \"\$CODE\"\n",
+            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nCODE=\"\$(cat \"\$BIN/zip.js\")\"\nCODE=\"process.env.ZIP_ARGS = \\\"\$*\\\"; process.env.ZIP_CWD = \\\"\$(pwd)\\\"; \$CODE\"\nexec \"\$BIN/node\" -e \"\$CODE\"\n",
         )
         listOf(
             "tasklist" to "tasklist",
@@ -275,12 +276,30 @@ object ToolEnvironment {
         ).forEach { (name, command) ->
             writeScript(
                 File(bin, name),
-                "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/agent-tools.cjs\" $command \"\$@\"\n",
+                "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$(pwd)\"\nexec \"\$BIN/node\" \"\$BIN/agent-tools.cjs\" $command \"\$@\"\n",
             )
         }
         writeScript(
+            File(bin, "rustbucket"),
+            """
+            #!/system/bin/sh
+            BIN="${'$'}{GEMINI_TOOLS_BIN:-${bin.absolutePath}}"
+            if [ -n "${'$'}{RUSTBUCKET_ACTIVE:-}" ]; then
+              echo "Rustbucket is already running; nested Rustbucket calls are disabled." >&2
+              exit 2
+            fi
+            case "${'$'}1" in
+              ""|help|-h|--help|scan|review|fix|task|version|credit)
+                exec "${'$'}BIN/rustbucket-native" "${'$'}@"
+                ;;
+            esac
+            export AGENT_CWD="${'$'}(pwd)"
+            exec "${'$'}BIN/node" "${'$'}BIN/rustbucket-agent.cjs" "${'$'}@"
+            """.trimIndent() + "\n",
+        )
+        writeScript(
             File(bin, "github"),
-            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$PWD\"\nexec \"\$BIN/node\" \"\$BIN/github-tools.cjs\" \"\$@\"\n",
+            "#!/system/bin/sh\nBIN=\"\${GEMINI_TOOLS_BIN:-${bin.absolutePath}}\"\nexport AGENT_CWD=\"\$(pwd)\"\nexec \"\$BIN/node\" \"\$BIN/github-tools.cjs\" \"\$@\"\n",
         )
         writeScript(
             File(bin, "mkzip"),

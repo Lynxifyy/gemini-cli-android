@@ -8,6 +8,23 @@ import java.io.File
 object ArtifactParser {
     const val MARKER = "__GEMINI_ARTIFACT__"
 
+    fun parseWorkspace(workspace: File): List<Attachment> {
+        val root = runCatching { workspace.canonicalFile }.getOrNull() ?: return emptyList()
+        val log = File(root, ".gemini/artifacts.jsonl")
+        if (!log.isFile) return emptyList()
+        return runCatching {
+            log.useLines { lines ->
+                lines.mapNotNull { line ->
+                    runCatching { JSONObject(line) }.getOrNull()?.let { attachment(it, root) }
+                }.toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun clearWorkspace(workspace: File) {
+        runCatching { File(workspace, ".gemini/artifacts.jsonl").delete() }
+    }
+
     fun parse(output: String?, workspace: File): List<Attachment> {
         if (output.isNullOrBlank() || !output.contains(MARKER)) return emptyList()
         val root = runCatching { workspace.canonicalFile }.getOrNull() ?: return emptyList()

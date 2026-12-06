@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.BuildConfig
 import dev.geminicli.android.ChatStore
+import dev.geminicli.android.ChatWorkspace
 import dev.geminicli.android.GithubStore
 import dev.geminicli.android.ProfileStore
 import dev.geminicli.android.RuntimeState
@@ -759,13 +760,11 @@ private fun workspaceRoot(context: android.content.Context): File =
     SettingsStore.activeWorkspace(context).takeIf { it.isNotBlank() }?.let(::File)
         ?: File(context.filesDir, "workspace")
 
-private fun workspaceFiles(context: android.content.Context): List<File> {
-    val root = workspaceRoot(context)
-    return root.walkTopDown()
+private fun workspaceFiles(root: File): List<File> =
+    root.walkTopDown()
         .filter { it.isFile }
         .sortedBy { it.relativeTo(root).path.lowercase() }
         .toList()
-}
 
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
@@ -776,32 +775,133 @@ private fun formatSize(bytes: Long): String = when {
 @Composable
 fun WorkspaceScreen(back: () -> Unit, actions: UiActions) {
     val context = LocalContext.current
-    var files by remember { mutableStateOf(workspaceFiles(context)) }
+    val p = LocalPal.current
+    var chats by remember { mutableStateOf(ChatStore.load(context)) }
+    val activeId = RuntimeState.activeChatId
+    var selectedId by remember { mutableStateOf(activeId ?: chats.firstOrNull()?.id) }
+    var menuOpen by remember { mutableStateOf(false) }
     val imported = RuntimeState.importedFile
-    LaunchedEffect(imported) { files = workspaceFiles(context) }
+
+    LaunchedEffect(RuntimeState.historyRevision, imported, activeId) {
+        val loaded = ChatStore.load(context)
+        chats = loaded
+        val keep = selectedId
+        if (keep == null || (keep != activeId && loaded.none { it.id == keep })) {
+            selectedId = activeId ?: loaded.firstOrNull()?.id
+        }
+    }
+
+    val selected = chats.firstOrNull { it.id == selectedId }
+    val selectedRoot = remember(selected?.id, selected?.workspace, activeId) {
+        selected?.workspace?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isDirectory }
+            ?: selected?.let { runCatching { ChatWorkspace.root(context, it.id) }.getOrNull() }
+            ?: workspaceRoot(context)
+    }
+    var files by remember(selectedRoot.path) { mutableStateOf(workspaceFiles(selectedRoot)) }
+    LaunchedEffect(selectedRoot.path, imported, RuntimeState.historyRevision) {
+        files = workspaceFiles(selectedRoot)
+    }
+
     Page("Workspace files", back) {
         Text(
-            "Each chat has its own isolated workspace. Imported files and repository copies stay with that chat; reference one in a prompt with @filename.",
-            color = LocalPal.current.sub,
+            "Each chat has its own isolated workspace. Pick a chat below to inspect its files; imported files and repository copies stay with that chat.",
+            color = p.sub,
             fontSize = 13.sp,
         )
+        Spacer(Modifier.height(10.dp))
+        Box {
+            OutlinedButton(
+                { menuOpen = true },
+                Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        selected?.title?.takeIf { it.isNotBlank() } ?: "Current chat",
+                        color = p.text,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                    )
+                    Text(
+                        selectedRoot.absolutePath,
+                        color = p.sub,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
+                }
+                Icon(Icons.Outlined.ExpandMore, "Choose chat workspace", tint = p.sub)
+            }
+            DropdownMenu(
+                menuOpen,
+                { menuOpen = false },
+                containerColor = p.input,
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                if (activeId != null && chats.none { it.id == activeId }) {
+                    DropdownMenuItem(
+                        { Text("Current chat · ${workspaceRoot(context).name}") },
+                        { selectedId = activeId; menuOpen = false },
+                        leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                    )
+                }
+                if (chats.isEmpty()) {
+                    DropdownMenuItem(
+                        { Text("No saved chats yet") },
+                        {},
+                        enabled = false,
+                    )
+                }
+                chats.forEach { chat ->
+                    val path = chat.workspace?.takeIf { it.isNotBlank() }
+                        ?: runCatching { ChatWorkspace.root(context, chat.id).absolutePath }.getOrDefault("")
+                    DropdownMenuItem(
+                        {
+                            Column {
+                                Text(
+                                    chat.title.ifBlank { "Untitled chat" },
+                                    color = p.text,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    path.ifBlank { "Workspace not created yet" },
+                                    color = p.sub,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        },
+                        { selectedId = chat.id; menuOpen = false },
+                        leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                    )
+                }
+            }
+        }
         Text(
-            workspaceRoot(context).absolutePath,
-            color = LocalPal.current.accent,
+            selectedRoot.absolutePath,
+            color = p.accent,
             fontSize = 11.sp,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 8.dp),
         )
         Spacer(Modifier.height(8.dp))
-        Button({ actions.importFile() }) {
-            Icon(Icons.Outlined.UploadFile, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Import file")
+        if (selected == null || selected.id == activeId) {
+            Button({ actions.importFile() }) {
+                Icon(Icons.Outlined.UploadFile, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Import file")
+            }
+        } else {
+            Text(
+                "This is another chat's workspace. Open that chat to import files; you can still preview or delete files here.",
+                color = p.sub,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
         }
         Head("${files.size} files")
         if (files.isEmpty()) {
             Text(
                 "No files yet. Use the + button in the composer or Import file.",
-                color = LocalPal.current.sub,
+                color = p.sub,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(12.dp),
             )
@@ -809,14 +909,14 @@ fun WorkspaceScreen(back: () -> Unit, actions: UiActions) {
         files.forEach { file ->
             Item(
                 Icons.Outlined.Description,
-                file.relativeTo(workspaceRoot(context)).path,
+                file.relativeTo(selectedRoot).path,
                 formatSize(file.length()),
                 onClick = { actions.previewFile(file.absolutePath) },
             ) {
                 IconButton({
                     file.delete()
-                    files = workspaceFiles(context)
-                }) { Icon(Icons.Outlined.DeleteOutline, "Delete file", tint = LocalPal.current.sub) }
+                    files = workspaceFiles(selectedRoot)
+                }) { Icon(Icons.Outlined.DeleteOutline, "Delete file", tint = p.sub) }
             }
         }
     }
