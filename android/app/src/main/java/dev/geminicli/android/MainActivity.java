@@ -90,10 +90,6 @@ public class MainActivity extends ComponentActivity implements UiActions {
         setContentView(composeView);
         UiHost.install(composeView, this);
 
-        NodeRunner.setExitListener(code -> mainHandler.post(() ->
-                RuntimeState.INSTANCE.setError(
-                        "The Gemini CLI runtime stopped (code " + code + ").")));
-
         synchronized (RUNTIME_LOCK) {
             if (nodeStarted && runtimeToken != null && runtimePort > 0) {
                 RuntimeState.INSTANCE.setRuntime(runtimePort, runtimeToken);
@@ -107,6 +103,10 @@ public class MainActivity extends ComponentActivity implements UiActions {
 
     private void bootRuntime() {
         try {
+            // Loading libnode takes seconds on slow devices; keep it off the UI thread.
+            NodeRunner.setExitListener(code -> mainHandler.post(() ->
+                    RuntimeState.INSTANCE.setError(
+                            "The Gemini CLI runtime stopped (code " + code + ").")));
             ToolEnvironment.INSTANCE.prepare(this);
             File files = getFilesDir();
             File project = new File(files, PROJECT_ASSET);
@@ -147,7 +147,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             Thread runtime = new Thread(() -> NodeRunner.startNode(nodeArgs), "gemini-node");
             runtime.start();
 
-            if (waitForServer(port, 45000)) {
+            if (waitForServer(port, 90000)) {
                 runOnUiThread(() -> RuntimeState.INSTANCE.setRuntime(port, token));
             } else {
                 runOnUiThread(() -> RuntimeState.INSTANCE.setError(
