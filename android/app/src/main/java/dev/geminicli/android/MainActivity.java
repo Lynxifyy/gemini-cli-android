@@ -594,7 +594,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
             Toast.makeText(this, "Connect GitHub first", Toast.LENGTH_SHORT).show();
             return;
         }
-        RepositoryWorkspace.INSTANCE.pickAndPrepare(this);
+        RepositoryWorkspace.INSTANCE.openPicker(this, GithubStore.INSTANCE.token(this));
     }
 
     @Override

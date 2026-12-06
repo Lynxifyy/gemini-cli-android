@@ -75,3 +75,7 @@ conductor/
 
 # Rust terminal build output
 rust/terminal/target/
+
+# Rustbucket build output
+rust/rustbucket/target/
+rust/rustbucket/.gemini/

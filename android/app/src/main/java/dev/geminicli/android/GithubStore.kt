@@ -58,6 +58,23 @@ object GithubStore {
             .apply()
     }
 
+    fun saveOAuth(
+        context: Context,
+        token: String,
+        refreshToken: String,
+        expiresAt: Long,
+    ) {
+        prefs(context).edit()
+            .putString("githubRefreshToken", refreshToken)
+            .putLong("githubExpiresAt", expiresAt)
+            .apply()
+    }
+
+    fun refreshToken(context: Context): String =
+        prefs(context).getString("githubRefreshToken", "").orEmpty()
+
+    fun expiresAt(context: Context): Long = prefs(context).getLong("githubExpiresAt", 0L)
+
     fun setRepository(context: Context, value: String) {
         repository = value
         prefs(context).edit().putString("githubRepository", value).apply()
@@ -75,6 +92,8 @@ object GithubStore {
             .remove("githubName")
             .remove("githubAvatar")
             .remove("githubRepository")
+            .remove("githubRefreshToken")
+            .remove("githubExpiresAt")
             .apply()
     }
 
@@ -91,6 +110,10 @@ object GithubStore {
             json.optString("avatar_url"),
         )
     }
+
+    fun installationCount(token: String): Int = runCatching {
+        request(token, "/user/installations").optInt("total_count", 0)
+    }.getOrDefault(0)
 
     fun requestArray(token: String, path: String): org.json.JSONArray {
         val body = requestText(token, path)

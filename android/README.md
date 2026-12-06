@@ -17,11 +17,17 @@ ADB session is needed after installation.
   toggle.
 - File import through the Android document picker; imported files are placed in
   the CLI workspace and referenced with `@filename` in the composer.
-- Google sign-in with optional Google Drive app-data chat backup, and GitHub
-  sign-in with repository workspace download/push tools.
-- Live task and question cards for agent tools, plus in-app file previews and a
-  built-in terminal backed by a native `rustterm` helper.
-- Repository workspace support with `github tree/read/write/push` commands.
+- Google sign-in with optional Google Drive app-data chat backup, and GitHub App
+  user authorization (personal access token fallback) for repository workspace
+  download/push tools.
+- Rustbucket: a native Rust autonomous coding agent that scans, reviews, safely
+  fixes whitespace, runs detected checks, and records credit for Gemini.
+- Live task sidebar for agent tools, live question cards, generated-file cards
+  with preview/download actions, and in-app file previews.
+- Repository picker with search, private-repo badges, safe ZIP extraction, and
+  isolated workspaces. Repository tools: `github tree/read/write/push`.
+- Deep appearance customization: accent colors, true black, density, bubble
+  shape, and text size.
 - Copy, share, and regenerate actions on responses.
 - Settings for the API key, model, tool approval, theme, and motion. Settings
   are saved in `SharedPreferences`.
@@ -97,6 +103,30 @@ Alternatively, set `GEMINI_ANDROID_KEYSTORE`, `GEMINI_ANDROID_STORE_PASSWORD`,
 `GEMINI_ANDROID_KEY_ALIAS`, and `GEMINI_ANDROID_KEY_PASSWORD` in the
 environment. Without a keystore the release build is unsigned.
 
+## GitHub App authorization
+
+The app supports the GitHub App user-authorization flow. Configure the app in
+GitHub, then provide these build values:
+
+```bash
+export GEMINI_GITHUB_APP_CLIENT_ID=...
+export GEMINI_GITHUB_APP_CLIENT_SECRET=...
+export GEMINI_GITHUB_APP_SLUG=your-app-slug
+export GEMINI_GITHUB_APP_REDIRECT_URI='dev.geminicli.android:/github-callback'
+```
+
+In the GitHub App settings:
+
+- **Callback URL**: `dev.geminicli.android:/github-callback`
+- **Repository permissions**: Contents `Read and write`, Metadata `Read-only`
+- **Installation**: install on the account or organization and choose the
+  repositories Gemini may access. GitHub shows the "Allow access" screen.
+
+The build embeds the client secret in the APK, as required by the direct
+authorization-code exchange. For a public production deployment, move the
+exchange to a backend and never ship the secret. If these values are absent, the
+app falls back to a personal access token with `repo` and `read:user`.
+
 ## First run
 
 1. Open the app. The setup wizard asks you to sign in (optional), choose a
@@ -114,10 +144,13 @@ bound to `127.0.0.1` and protected by a per-launch token.
 ## Workspace
 
 The CLI starts in the app's private `files/workspace` directory. Use the **+**
-button in the composer, **Import file** in the menu, or **Workspace files** in
-Settings to copy a document or source file there. The imported name is added to
-the prompt as `@filename`, so the CLI reads it. Android scoped storage prevents
-the app from reading arbitrary folders without a user grant.
+button in the composer or **Workspace files** in Settings to copy a document or
+source file there. The imported name is added to the prompt as `@filename`, so
+the CLI reads it. Android scoped storage prevents the app from reading arbitrary
+folders without a user grant.
+
+When an agent creates or changes a file, the chat shows a generated-file card
+with a preview and a download button.
 
 ## Limitations
 

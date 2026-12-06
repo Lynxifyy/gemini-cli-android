@@ -100,7 +100,7 @@ object ToolEnvironment {
         val bin = binDir(context)
         val names = listOf(
             "sh", "busybox", "unzip", "tar", "gzip", "grep", "sed", "awk", "find",
-            "make", "node", "geminix", "logcat", "dumpsys", "pm", "am", "getprop",
+            "make", "node", "geminix", "rustterm", "rustbucket", "logcat", "dumpsys", "pm", "am", "getprop",
             "diagnose_code", "codecheck", "ast_query", "incremental_verify",
             "auto_bisect", "fuzz_harness", "term_mux", "render_ui_snapshot",
             "inspect_layout_hierarchy", "gen_asset_pipeline",
@@ -118,7 +118,7 @@ object ToolEnvironment {
     private fun installAssets(context: Context, abi: String, bin: File, lib: File) {
         val marker = File(bin, ".tools-${BuildConfig.VERSION_CODE}")
         if (marker.isFile && File(bin, "busybox").isFile && File(bin, "make").isFile &&
-            File(bin, "rustterm").isFile
+            File(bin, "rustterm").isFile && File(bin, "rustbucket").isFile
         ) {
             return
         }
@@ -126,12 +126,14 @@ object ToolEnvironment {
         copyAsset(context, "$assetDir/busybox", File(bin, "busybox"))
         copyAsset(context, "$assetDir/make", File(bin, "make"))
         copyAsset(context, "$assetDir/rustterm", File(bin, "rustterm"))
+        copyAsset(context, "$assetDir/rustbucket", File(bin, "rustbucket"))
         copyAsset(context, "$assetDir/libbusybox.so", File(lib, "libbusybox.so.1.38.0"))
         copyAsset(context, "$assetDir/libandroid-selinux.so", File(lib, "libandroid-selinux.so"))
         copyAsset(context, "$assetDir/libpcre2-8.so", File(lib, "libpcre2-8.so"))
         File(bin, "busybox").setExecutable(true, false)
         File(bin, "make").setExecutable(true, false)
         File(bin, "rustterm").setExecutable(true, false)
+        File(bin, "rustbucket").setExecutable(true, false)
         try {
             marker.writeText("ok")
         } catch (error: IOException) {

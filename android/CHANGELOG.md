@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.5.0 (2026-12-06)
+
+### Added
+
+- Rustbucket: a native Rust autonomous coding agent with workspace scan, review,
+  safe whitespace fixes, project checks, task updates, and credit reporting.
+  Gemini is instructed to credit Rustbucket when it contributes.
+- Deep appearance customization: six accent colors, true black, compact /
+  comfortable / spacious density, three bubble shapes, and four text sizes.
+- Slide-out task sidebar with live progress. Completed tasks disappear
+  automatically.
+- Repository picker with search, private-repo badges, progress, and safe
+  isolated ZIP extraction.
+- GitHub App user authorization flow with automatic install prompt and a
+  personal access token fallback.
+- Generated-file cards in chat with image previews and download buttons.
+
+### Fixed
+
+- Repository ZIP extraction no longer reports unsafe paths for normal GitHub
+  archives and rejects traversal entries explicitly.
+- Task list no longer remains above the composer or after all tasks complete.
+- Generated files and images are now discoverable and downloadable from chat.
+- Removed duplicate import-file entries from the overflow menu and Settings.
+- Connect GitHub and connect repository use polished Compose screens instead of
+  bare dialogs.
+
 ## 1.4.0 (2026-12-05)
 
 ### Added

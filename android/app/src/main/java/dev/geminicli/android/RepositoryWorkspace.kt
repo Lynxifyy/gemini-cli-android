@@ -1,8 +1,7 @@
 package dev.geminicli.android
 
-import android.app.Activity
-import android.app.AlertDialog
-import android.widget.Toast
+import android.content.Context
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -12,85 +11,112 @@ import java.net.URL
 import java.util.zip.ZipInputStream
 import kotlin.concurrent.thread
 
+data class RepositoryOption(
+    val fullName: String,
+    val private: Boolean,
+    val defaultBranch: String,
+    val updatedAt: String,
+)
+
 /** Downloads a GitHub repository into an isolated workspace for chat. */
 object RepositoryWorkspace {
-    fun pickAndPrepare(activity: Activity) {
-        val token = GithubStore.token(activity)
-        if (token.isBlank()) {
-            Toast.makeText(activity, "Connect GitHub first", Toast.LENGTH_SHORT).show()
-            return
-        }
+    private val validName = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+    fun openPicker(context: Context, token: String) {
+        RuntimeState.openRepositoryPicker()
         thread(name = "github-repos") {
-            try {
-                val repos = GithubStore.requestArray(
-                    token,
-                    "/user/repos?per_page=100&sort=updated",
+            list(token)
+                .onSuccess { RuntimeState.updateRepositories(it) }
+                .onFailure { RuntimeState.updateRepositoryError(it.message ?: "Could not load repositories") }
+        }
+    }
+
+    fun list(token: String): Result<List<RepositoryOption>> = runCatching {
+        val repos = GithubStore.requestArray(token, "/user/repos?per_page=100&sort=updated")
+        buildList {
+            for (index in 0 until repos.length()) {
+                val item = repos.optJSONObject(index) ?: continue
+                val full = item.optString("full_name")
+                if (full.isBlank()) continue
+                add(
+                    RepositoryOption(
+                        fullName = full,
+                        private = item.optBoolean("private"),
+                        defaultBranch = item.optString("default_branch", "main"),
+                        updatedAt = item.optString("updated_at"),
+                    ),
                 )
-                val names = ArrayList<String>()
-                val labels = ArrayList<String>()
-                for (index in 0 until repos.length()) {
-                    val item = repos.optJSONObject(index) ?: continue
-                    val full = item.optString("full_name")
-                    if (full.isBlank()) continue
-                    names.add(full)
-                    labels.add("$full${if (item.optBoolean("private")) "  · private" else ""}")
-                }
-                activity.runOnUiThread {
-                    if (names.isEmpty()) {
-                        Toast.makeText(activity, "No GitHub repositories found", Toast.LENGTH_SHORT).show()
-                        return@runOnUiThread
-                    }
-                    AlertDialog.Builder(activity)
-                        .setTitle("Connect a repository")
-                        .setItems(labels.toTypedArray()) { _, which ->
-                            prepare(activity, names[which], token)
-                        }
-                        .setNegativeButton("Cancel", null)
-                        .show()
-                }
-            } catch (error: Exception) {
-                activity.runOnUiThread {
-                    Toast.makeText(activity, error.message ?: "Could not load repositories", Toast.LENGTH_LONG).show()
-                }
             }
         }
     }
 
-    private fun prepare(activity: Activity, fullName: String, token: String) {
-        Toast.makeText(activity, "Downloading $fullName…", Toast.LENGTH_SHORT).show()
+    fun prepare(
+        context: Context,
+        fullName: String,
+        token: String,
+        onProgress: (String) -> Unit,
+        onDone: (Result<File>) -> Unit,
+    ) {
         thread(name = "github-clone") {
-            try {
-                val target = File(
-                    File(activity.filesDir, "workspace/repos"),
-                    fullName.replace('/', '_'),
-                )
-                if (target.exists()) target.deleteRecursively()
-                target.mkdirs()
-                val zip = File(activity.cacheDir, "repo.zip")
-                download(fullName, token, zip)
-                unzip(zip, target)
-                zip.delete()
-                SettingsStore.setActiveWorkspace(activity, target.absolutePath)
-                GithubStore.setRepository(activity, fullName)
-                activity.runOnUiThread {
-                    Toast.makeText(activity, "Repository workspace ready", Toast.LENGTH_SHORT).show()
-                }
-            } catch (error: Exception) {
-                activity.runOnUiThread {
-                    Toast.makeText(activity, error.message ?: "Repository download failed", Toast.LENGTH_LONG).show()
+            val result = runCatching {
+                require(validName.matches(fullName)) { "Invalid repository name" }
+                val root = reposRoot(context)
+                val target = targetFor(root, fullName)
+                val incoming = File(root, ".incoming-${System.nanoTime()}")
+                incoming.deleteRecursively()
+                incoming.mkdirs()
+                onProgress("Downloading $fullName")
+                val zip = File(context.cacheDir, "repo-${System.nanoTime()}.zip")
+                try {
+                    download(fullName, token, zip)
+                    onProgress("Extracting safely")
+                    unzip(zip, incoming)
+                    if (target.exists()) {
+                        val old = File(root, ".old-${System.nanoTime()}")
+                        if (!target.renameTo(old)) target.deleteRecursively()
+                        if (!incoming.renameTo(target)) {
+                            old.deleteRecursively()
+                            throw IllegalStateException("Could not activate the repository workspace")
+                        }
+                        old.deleteRecursively()
+                    } else if (!incoming.renameTo(target)) {
+                        throw IllegalStateException("Could not activate the repository workspace")
+                    }
+                    SettingsStore.setActiveWorkspace(context, target.absolutePath)
+                    GithubStore.setRepository(context, fullName)
+                    target
+                } finally {
+                    zip.delete()
+                    incoming.deleteRecursively()
                 }
             }
+            onDone(result)
         }
+    }
+
+    private fun reposRoot(context: Context): File {
+        val root = File(context.filesDir, "workspace/repos").canonicalFile
+        root.mkdirs()
+        return root
+    }
+
+    private fun targetFor(root: File, fullName: String): File {
+        val target = File(root, fullName.replace('/', '_')).canonicalFile
+        if (!target.path.startsWith(root.path + File.separator)) {
+            throw IllegalStateException("Unsafe repository path")
+        }
+        return target
     }
 
     private fun download(fullName: String, token: String, target: File) {
-        val connection = URL("https://api.github.com/repos/$fullName/zipball")
+        val encoded = fullName.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8") }
+        val connection = URL("https://api.github.com/repos/$encoded/zipball")
             .openConnection() as HttpURLConnection
         connection.setRequestProperty("Authorization", "Bearer $token")
         connection.setRequestProperty("Accept", "application/vnd.github+json")
         connection.setRequestProperty("User-Agent", "GeminiCLI-Android")
         connection.connectTimeout = 20000
-        connection.readTimeout = 60000
+        connection.readTimeout = 120000
         if (connection.responseCode !in 200..299) {
             throw IllegalStateException("GitHub download failed (${connection.responseCode})")
         }
@@ -108,36 +134,45 @@ object RepositoryWorkspace {
         }
     }
 
-    private fun unzip(zip: File, target: File) {
+    internal fun unzip(zip: File, target: File) {
+        val root = target.canonicalFile
+        var total = 0L
         ZipInputStream(BufferedInputStream(zip.inputStream())).use { input ->
             var entry = input.nextEntry
             while (entry != null) {
-                val parts = entry.name.replace('\\', '/').split('/').drop(1)
-                if (parts.isNotEmpty()) {
-                    val output = File(target, parts.joinToString("/"))
-                    val canonical = output.canonicalFile
-                    if (!canonical.path.startsWith(target.canonicalPath + File.separator)) {
-                        throw IllegalStateException("Unsafe repository path")
+                val normalized = entry.name.replace('\\', '/').trimStart('/')
+                val parts = normalized.split('/').filter { it.isNotBlank() }
+                if (entry.name.startsWith("/") || entry.name.contains("..")) {
+                    throw IllegalStateException("Unsafe repository path: ${entry.name}")
+                }
+                // GitHub zipballs wrap everything in one repo-hash directory.
+                val relative = if (parts.size > 1) parts.drop(1) else parts
+                if (relative.isNotEmpty()) {
+                    val output = File(root, relative.joinToString("/")).canonicalFile
+                    if (!output.path.startsWith(root.path + File.separator)) {
+                        throw IllegalStateException("Unsafe repository path: ${entry.name}")
                     }
                     if (entry.isDirectory) {
-                        canonical.mkdirs()
+                        output.mkdirs()
                     } else {
-                        canonical.parentFile?.mkdirs()
-                        FileOutputStream(canonical).use { out -> copy(input, out) }
+                        output.parentFile?.mkdirs()
+                        FileOutputStream(output).use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                total += read
+                                if (total > 600L * 1024 * 1024) {
+                                    throw IllegalStateException("Repository is too large")
+                                }
+                                out.write(buffer, 0, read)
+                            }
+                        }
                     }
                 }
                 input.closeEntry()
                 entry = input.nextEntry
             }
-        }
-    }
-
-    private fun copy(input: InputStream, output: FileOutputStream) {
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            output.write(buffer, 0, read)
         }
     }
 }

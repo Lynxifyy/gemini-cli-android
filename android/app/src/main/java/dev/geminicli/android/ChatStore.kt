@@ -11,6 +11,7 @@ data class SavedTurn(
     val status: String,
     val phase: Int,
     val attachments: List<Attachment> = emptyList(),
+    val generated: List<Attachment> = emptyList(),
 )
 
 data class SavedChat(
@@ -141,6 +142,9 @@ object ChatStore {
                 val attachments = JSONArray()
                 turn.attachments.forEach { attachments.put(it.toJson()) }
                 put("attachments", attachments)
+                val generated = JSONArray()
+                turn.generated.forEach { generated.put(it.toJson()) }
+                put("generated", generated)
             })
         }
         put("turns", turns)
@@ -157,6 +161,12 @@ object ChatStore {
                 Attachment.fromJson(attachmentArray.optJSONObject(attachmentIndex))
                     ?.let(attachments::add)
             }
+            val generated = ArrayList<Attachment>()
+            val generatedArray = turn.optJSONArray("generated") ?: JSONArray()
+            for (generatedIndex in 0 until generatedArray.length()) {
+                Attachment.fromJson(generatedArray.optJSONObject(generatedIndex))
+                    ?.let(generated::add)
+            }
             turns.add(
                 SavedTurn(
                     prompt = turn.optString("prompt"),
@@ -164,6 +174,7 @@ object ChatStore {
                     status = turn.optString("status"),
                     phase = turn.optInt("phase", 2),
                     attachments = attachments,
+                    generated = generated,
                 ),
             )
         }

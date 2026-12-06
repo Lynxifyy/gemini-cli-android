@@ -2,6 +2,14 @@ package dev.geminicli.android
 
 import android.content.Context
 
+data class UiAppearance(
+    val accent: String = "blue",
+    val density: String = "comfortable",
+    val bubble: String = "rounded",
+    val fontScale: Float = 1.0f,
+    val amoled: Boolean = false,
+)
+
 object SettingsStore {
     const val PREFS = "gemini_settings"
     const val DEFAULT_MODEL = "auto"
@@ -23,6 +31,17 @@ object SettingsStore {
         prefs(context).getString("approvalMode", "default") ?: "default"
 
     fun themeMode(context: Context): Int = prefs(context).getInt("themeMode", 0)
+
+    fun appearance(context: Context): UiAppearance {
+        val p = prefs(context)
+        return UiAppearance(
+            accent = p.getString("accent", "blue") ?: "blue",
+            density = p.getString("density", "comfortable") ?: "comfortable",
+            bubble = p.getString("bubble", "rounded") ?: "rounded",
+            fontScale = p.getFloat("fontScale", 1.0f).coerceIn(0.85f, 1.3f),
+            amoled = p.getBoolean("amoled", false),
+        )
+    }
 
     fun motion(context: Context): Boolean = prefs(context).getBoolean("motion", true)
 
@@ -76,6 +95,16 @@ object SettingsStore {
 
     fun setThemeMode(context: Context, value: Int) {
         prefs(context).edit().putInt("themeMode", value).apply()
+    }
+
+    fun setAppearance(context: Context, value: UiAppearance) {
+        prefs(context).edit()
+            .putString("accent", value.accent)
+            .putString("density", value.density)
+            .putString("bubble", value.bubble)
+            .putFloat("fontScale", value.fontScale)
+            .putBoolean("amoled", value.amoled)
+            .apply()
     }
 
     fun setMotion(context: Context, value: Boolean) {

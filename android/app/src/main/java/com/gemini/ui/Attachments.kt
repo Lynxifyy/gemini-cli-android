@@ -3,11 +3,15 @@ package com.gemini.ui
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Error
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +111,75 @@ fun AttachmentCard(attachment: Attachment, onRemove: (() -> Unit)?) {
         onRemove?.let {
             IconButton(it, modifier = Modifier.size(28.dp)) {
                 Icon(Icons.Outlined.Close, "Remove attachment", tint = p.sub, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun GeneratedFiles(files: List<Attachment>, actions: dev.geminicli.android.UiActions) {
+    val p = LocalPal.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        files.forEach { file ->
+            val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file.path) {
+                value = withContext(Dispatchers.IO) {
+                    if (!file.isImage) null
+                    else runCatching {
+                        BitmapFactory.decodeFile(file.path)?.asImageBitmap()
+                    }.getOrNull()
+                }
+            }
+            Column(
+                Modifier.widthIn(min = 150.dp, max = 240.dp)
+                    .clip(RoundedCornerShape(16.dp)).background(p.chip)
+                    .clickable { actions.previewFile(file.path) }
+                    .padding(8.dp),
+            ) {
+                val image = bitmap
+                if (image != null) {
+                    Image(
+                        image,
+                        file.name,
+                        Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Box(
+                        Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(12.dp))
+                            .background(p.input),
+                        Alignment.Center,
+                    ) {
+                        Text(
+                            File(file.name).extension.uppercase().ifBlank { "FILE" }.take(5),
+                            color = p.sub,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            File(file.name).name,
+                            color = p.text,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(attachmentSize(file.size), color = p.sub, fontSize = 11.sp)
+                    }
+                    IconButton({ actions.saveFile(file.path) }, Modifier.size(34.dp)) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Outlined.Download,
+                            "Download ${file.name}",
+                            tint = p.accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
         }
     }

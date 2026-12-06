@@ -88,7 +88,7 @@ tasklist set --name "Build resource pack" --progress 100 --status done
 tasklist clear
 ```
 
-The app shows this list above the composer with a live progress bar. Update it as work advances.
+The app shows this list in a slide-out task sidebar with a live progress bar. Completed tasks disappear automatically. Update it as work advances.
 
 ## Ask the user a question
 
@@ -98,6 +98,21 @@ ask_question --question "Which Minecraft edition?" --answers "Java|Bedrock"
 
 This blocks until the user taps an answer in the app, then prints it. Use it only when a choice
 changes the result and you cannot infer the answer from the workspace.
+
+## Rustbucket
+
+Rustbucket is the native Rust coding agent. It scans the workspace, reviews risky code, runs
+detected tests with `--run-checks`, writes `.gemini/rustbucket-report.md`, and records its credit.
+
+```sh
+rustbucket scan
+rustbucket review
+rustbucket assist --task "fix the failing build"
+rustbucket assist --task "audit this repository" --run-checks
+rustbucket task --name "Rustbucket audit" --progress 100 --status done
+```
+
+When Rustbucket contributes, credit it by name in the final response.
 
 ## GitHub repository work
 

@@ -23,45 +23,6 @@ import dev.geminicli.android.UiActions
 import kotlinx.coroutines.delay
 
 @Composable
-fun LiveTaskList() {
-    val context = LocalContext.current
-    var tasks by remember { mutableStateOf<List<AgentTask>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            tasks = AgentTaskStore.load(context)
-            delay(700)
-        }
-    }
-    if (tasks.isEmpty()) return
-    val p = LocalPal.current
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(18.dp)).background(p.input).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("Task list", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        tasks.forEach { task ->
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(task.name, color = p.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.weight(1f))
-                    Text("${task.progress}%", color = p.accent, fontSize = 13.sp)
-                }
-                if (task.description.isNotBlank()) {
-                    Text(task.description, color = p.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                LinearProgressIndicator(
-                    progress = { task.progress / 100f },
-                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                    color = p.accent,
-                    trackColor = p.chip,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun LiveQuestion(actions: UiActions) {
     val context = LocalContext.current
     var question by remember { mutableStateOf<AgentQuestion?>(null) }

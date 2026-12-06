@@ -9,6 +9,7 @@ import dev.geminicli.android.ChatStore
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SavedTurn
 import dev.geminicli.android.SettingsStore
+import dev.geminicli.android.WorkspaceFiles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,6 +50,7 @@ class ChatController(
                 status = saved.status.ifBlank { "Thinking" }
                 statusStartedAt = System.currentTimeMillis()
                 phase = if (saved.phase == 0) 2 else saved.phase
+                generated = saved.generated
             })
         }
     }
@@ -78,7 +80,7 @@ class ChatController(
                 model = SettingsStore.model(context),
                 mode = SettingsStore.mode(context),
                 turns = turns.map {
-                    SavedTurn(it.q, it.text, it.status, it.phase, it.attachments)
+                    SavedTurn(it.q, it.text, it.status, it.phase, it.attachments, it.generated)
                 },
             ),
         )
@@ -105,9 +107,11 @@ class ChatController(
                 files.forEach { append("@${it.name}\n") }
             }
         }
+        val workspace = WorkspaceFiles.root(context)
         turns.add(turn)
         busy = true
         scope.launch {
+            val before = withContext(Dispatchers.IO) { WorkspaceFiles.snapshot(workspace) }
             try {
                 val next = withContext(Dispatchers.IO) {
                     ChatClient(context).stream(cliPrompt, sessionId, mode) { event ->
@@ -115,6 +119,9 @@ class ChatController(
                     }
                 }
                 sessionId = next ?: sessionId
+                turn.generated = withContext(Dispatchers.IO) {
+                    WorkspaceFiles.changedSince(workspace, before)
+                }
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     if (turn.text.isBlank()) {

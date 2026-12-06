@@ -33,6 +33,7 @@ import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.UiActions
+import dev.geminicli.android.UiAppearance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -166,11 +167,6 @@ private fun AppMenu(
                 leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
             )
             DropdownMenuItem(
-                { Text("Import file") },
-                { actions.importFile(); open = false },
-                leadingIcon = { Icon(Icons.Outlined.UploadFile, null) },
-            )
-            DropdownMenuItem(
                 { Text("Clear chat") },
                 { onClear(); open = false },
                 leadingIcon = { Icon(Icons.Outlined.DeleteSweep, null) },
@@ -204,6 +200,7 @@ fun GeminiApp(actions: UiActions) {
     }
 
     var mode by remember { mutableStateOf(SettingsStore.themeMode(context)) }
+    var appearance by remember { mutableStateOf(SettingsStore.appearance(context)) }
     var anim by remember { mutableStateOf(SettingsStore.motion(context)) }
     SideEffect { MotionOn = anim }
     val dark = when (mode) {
@@ -212,7 +209,7 @@ fun GeminiApp(actions: UiActions) {
         else -> isSystemInDarkTheme()
     }
 
-    GeminiTheme(dark) {
+    GeminiTheme(dark, appearance) {
         val p = LocalPal.current
         var route by remember { mutableStateOf("chat") }
         val turns = remember { mutableStateListOf<Turn>() }
@@ -366,6 +363,11 @@ fun GeminiApp(actions: UiActions) {
                 "appearance" -> AppearanceScreen(
                     mode,
                     { mode = it; SettingsStore.setThemeMode(context, it) },
+                    appearance,
+                    {
+                        appearance = it
+                        SettingsStore.setAppearance(context, it)
+                    },
                     anim,
                     { anim = it; SettingsStore.setMotion(context, it); MotionOn = it },
                     backToSettings,
@@ -474,6 +476,7 @@ fun GeminiApp(actions: UiActions) {
                     }
                 }
             }
+            RepositoryPickerDialog(actions)
             actions.webPreviewUrl?.let { WebPreviewDialog(it, actions) }
             RuntimeState.previewFilePath?.let { FilePreviewDialog(it, actions) }
         }

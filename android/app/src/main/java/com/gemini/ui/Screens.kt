@@ -25,6 +25,7 @@ import dev.geminicli.android.RuntimeState
 import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.ToolEnvironment
+import dev.geminicli.android.UiAppearance
 import dev.geminicli.android.UiActions
 import java.io.File
 import java.text.SimpleDateFormat
@@ -367,7 +368,6 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
             go("account")
         }
         Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
-        Nav(Icons.Outlined.UploadFile, "Import file", "Add a file to the workspace") { actions.importFile() }
         Head("About")
         Nav(Icons.Outlined.Info, "About & licences") { go("about") }
         Nav(Icons.Outlined.RestartAlt, "Restart app") { actions.restartApp() }
@@ -530,6 +530,16 @@ fun AccountScreen(back: () -> Unit, actions: UiActions) {
             Spacer(Modifier.width(10.dp))
             Text(if (GithubStore.connected) "Disconnect GitHub" else "Connect GitHub")
         }
+        if (GithubStore.connected && dev.geminicli.android.GithubAppConfig.installUrl().isNotBlank()) {
+            OutlinedButton(
+                { actions.openUrl(dev.geminicli.android.GithubAppConfig.installUrl()) },
+                Modifier.fillMaxWidth().padding(top = 8.dp),
+            ) {
+                Icon(Icons.Outlined.AddLink, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Install GitHub App on repositories")
+            }
+        }
         Head("Developer")
         ToggleRow(
             Icons.Outlined.BugReport,
@@ -667,11 +677,101 @@ fun ModelSettingsScreen(back: () -> Unit) {
 }
 
 @Composable
-fun AppearanceScreen(mode: Int, set: (Int) -> Unit, anim: Boolean, setAnim: (Boolean) -> Unit, back: () -> Unit) = Page("Appearance", back) {
+fun AppearanceScreen(
+    mode: Int,
+    setMode: (Int) -> Unit,
+    appearance: UiAppearance,
+    setAppearance: (UiAppearance) -> Unit,
+    anim: Boolean,
+    setAnim: (Boolean) -> Unit,
+    back: () -> Unit,
+) = Page("Appearance", back) {
+    val p = LocalPal.current
     Head("Theme")
-    listOf("Dark", "Light", "System default").forEachIndexed { i, s -> Opt(s, null, mode == i) { set(i) } }
+    listOf("Dark", "Light", "System default").forEachIndexed { i, s ->
+        Opt(s, null, mode == i) { setMode(i) }
+    }
+
+    Head("Accent")
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        listOf(
+            "blue" to "Blue", "violet" to "Violet", "emerald" to "Emerald",
+            "amber" to "Amber", "rose" to "Rose", "cyan" to "Cyan",
+        ).forEach { (id, label) ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
+                        .background(accentColor(id, p.dark))
+                        .border(
+                            if (appearance.accent == id) 3.dp else 1.dp,
+                            if (appearance.accent == id) p.text else p.chip,
+                            RoundedCornerShape(14.dp),
+                        )
+                        .clickable { setAppearance(appearance.copy(accent = id)) },
+                )
+                Text(label, color = if (appearance.accent == id) p.text else p.sub, fontSize = 11.sp)
+            }
+        }
+    }
+
+    Head("Surface")
+    ToggleRow(
+        Icons.Outlined.DarkMode,
+        "True black",
+        "Use pure black backgrounds in dark mode",
+        appearance.amoled,
+    ) { setAppearance(appearance.copy(amoled = it)) }
+
+    Head("Density")
+    listOf("compact" to "Compact", "comfortable" to "Comfortable", "spacious" to "Spacious")
+        .forEach { (id, label) ->
+            Opt(label, null, appearance.density == id) {
+                setAppearance(appearance.copy(density = id))
+            }
+        }
+
+    Head("Message bubbles")
+    listOf("rounded" to "Rounded", "minimal" to "Minimal", "square" to "Square")
+        .forEach { (id, label) ->
+            Opt(label, null, appearance.bubble == id) {
+                setAppearance(appearance.copy(bubble = id))
+            }
+        }
+
+    Head("Text size")
+    listOf(0.9f to "Small", 1.0f to "Default", 1.15f to "Large", 1.3f to "Extra large")
+        .forEach { (scale, label) ->
+            Opt(label, null, kotlin.math.abs(appearance.fontScale - scale) < 0.01f) {
+                setAppearance(appearance.copy(fontScale = scale))
+            }
+        }
+
     Head("Motion")
     ToggleRow(Icons.Outlined.Animation, "Response animations", "Orbiting dots and shimmer status", anim, setAnim)
+
+    Head("Preview")
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            .clip(RoundedCornerShape(p.corner)).background(p.input).padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GeminiStar(22.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("Gemini", color = p.text, fontSize = 15.sp)
+            Spacer(Modifier.weight(1f))
+            Text("now", color = p.sub, fontSize = 11.sp)
+        }
+        Text(
+            "Your accent, bubble shape, density and text size update live.",
+            color = p.text,
+            fontSize = 15.sp,
+            modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(p.corner))
+                .background(p.bubble).padding(12.dp),
+        )
+    }
 }
 
 @Composable

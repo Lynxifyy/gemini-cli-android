@@ -16,6 +16,10 @@ def releaseKeyPassword = System.getenv('GEMINI_ANDROID_KEY_PASSWORD') ?: keystor
 def googleOauthClientId = System.getenv('GEMINI_GOOGLE_CLIENT_ID') ?: ''
 def googleOauthRedirect = System.getenv('GEMINI_GOOGLE_REDIRECT_URI') ?: 'dev.geminicli.android:/oauth2redirect'
 def githubOauthClientId = System.getenv('GEMINI_GITHUB_CLIENT_ID') ?: ''
+def githubAppClientId = System.getenv('GEMINI_GITHUB_APP_CLIENT_ID') ?: ''
+def githubAppClientSecret = System.getenv('GEMINI_GITHUB_APP_CLIENT_SECRET') ?: ''
+def githubAppSlug = System.getenv('GEMINI_GITHUB_APP_SLUG') ?: ''
+def githubAppRedirect = System.getenv('GEMINI_GITHUB_APP_REDIRECT_URI') ?: 'dev.geminicli.android:/github-callback'
 def buildConfigString = { String value -> '"' + value.replace('\\', '\\\\').replace('"', '\\"') + '"' }
 
 android {
@@ -26,12 +30,16 @@ android {
         applicationId 'dev.geminicli.android'
         minSdk 24
         targetSdk 35
-        versionCode 13
-        versionName '1.4.0'
+        versionCode 14
+        versionName '1.5.0'
 
         buildConfigField 'String', 'GOOGLE_OAUTH_CLIENT_ID', buildConfigString(googleOauthClientId)
         buildConfigField 'String', 'GOOGLE_OAUTH_REDIRECT_URI', buildConfigString(googleOauthRedirect)
         buildConfigField 'String', 'GITHUB_OAUTH_CLIENT_ID', buildConfigString(githubOauthClientId)
+        buildConfigField 'String', 'GITHUB_APP_CLIENT_ID', buildConfigString(githubAppClientId)
+        buildConfigField 'String', 'GITHUB_APP_CLIENT_SECRET', buildConfigString(githubAppClientSecret)
+        buildConfigField 'String', 'GITHUB_APP_SLUG', buildConfigString(githubAppSlug)
+        buildConfigField 'String', 'GITHUB_APP_REDIRECT_URI', buildConfigString(githubAppRedirect)
 
         ndk {
             abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'

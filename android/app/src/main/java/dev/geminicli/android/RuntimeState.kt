@@ -25,6 +25,18 @@ object RuntimeState {
         private set
     var historyRevision by mutableIntStateOf(0)
         private set
+    var repositoryPickerOpen by mutableStateOf(false)
+        private set
+    var repositories by mutableStateOf<List<RepositoryOption>>(emptyList())
+        private set
+    var repositoryLoading by mutableStateOf(false)
+        private set
+    var repositoryBusy by mutableStateOf(false)
+        private set
+    var repositoryMessage by mutableStateOf("")
+        private set
+    var repositoryError by mutableStateOf<String?>(null)
+        private set
 
     fun setRuntime(port: Int, token: String) {
         this.port = port
@@ -72,5 +84,36 @@ object RuntimeState {
 
     fun bumpHistory() {
         historyRevision++
+    }
+
+    fun openRepositoryPicker() {
+        repositoryPickerOpen = true
+        repositoryLoading = true
+        repositoryBusy = false
+        repositoryError = null
+        repositoryMessage = "Loading repositories…"
+    }
+
+    fun closeRepositoryPicker() {
+        repositoryPickerOpen = false
+        repositoryLoading = false
+        repositoryBusy = false
+    }
+
+    fun updateRepositories(list: List<RepositoryOption>) {
+        repositories = list
+        repositoryLoading = false
+        repositoryMessage = if (list.isEmpty()) "No repositories found" else ""
+    }
+
+    fun updateRepositoryError(message: String?) {
+        repositoryError = message
+        repositoryLoading = false
+        repositoryBusy = false
+    }
+
+    fun setRepositoryBusy(busy: Boolean, message: String = "") {
+        repositoryBusy = busy
+        repositoryMessage = message
     }
 }

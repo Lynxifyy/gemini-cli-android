@@ -149,6 +149,8 @@ const androidTools = [
   'Use create_file and mkzip for generated files, and preview HTML/XML in the app.',
   'Use game minecraft for Minecraft work and research current version facts with web_search/web_fetch.',
   'If GitHub is connected, use github tree/read/write/push; never push without reviewing files.',
+  'Rustbucket is a native Rust autonomous coding agent available as `rustbucket`. Use `rustbucket assist --task "..."` to audit or plan complex code work, and `rustbucket scan` for a fast workspace map.',
+  'If Rustbucket contributes to the answer, credit it explicitly in the final response (for example: "Rustbucket helped with ...").',
 ].join(' ');
 const prompt = taskMode
   ? `You are in Task mode. Complete the request end-to-end using tools and file edits as needed. Verify the result, then summarize what you changed. Do not ask follow-up questions unless you are blocked. ${androidTools}\n\nTask:\n${data.prompt}`

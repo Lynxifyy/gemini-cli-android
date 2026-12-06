@@ -1,0 +1,17 @@
+[package]
+name = "rustbucket"
+version = "0.1.0"
+edition = "2021"
+description = "Rustbucket: autonomous Rust coding agent for Gemini CLI Android"
+license = "MIT"
+
+[[bin]]
+name = "rustbucket"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
