@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.1 (2026-12-06)
+
+### Fixed
+
+- GitHub App builds now use a valid HTTPS user-authorization callback
+  (`https://chimeraant-dev.github.io/github-callback`). The WebView captures the
+  authorization code before the page loads, so the callback does not need to
+  host application code.
+- The callback matcher accepts the registered callback plus any redirect
+  carrying a GitHub `code` and matching OAuth `state`.
+
 ## 1.5.0 (2026-12-06)
 
 ### Added

@@ -112,12 +112,12 @@ GitHub, then provide these build values:
 export GEMINI_GITHUB_APP_CLIENT_ID=...
 export GEMINI_GITHUB_APP_CLIENT_SECRET=...
 export GEMINI_GITHUB_APP_SLUG=your-app-slug
-export GEMINI_GITHUB_APP_REDIRECT_URI='dev.geminicli.android:/github-callback'
+export GEMINI_GITHUB_APP_REDIRECT_URI='https://chimeraant-dev.github.io/github-callback'
 ```
 
 In the GitHub App settings:
 
-- **Callback URL**: `dev.geminicli.android:/github-callback`
+- **Callback URL**: `https://chimeraant-dev.github.io/github-callback`
 - **Repository permissions**: Contents `Read and write`, Metadata `Read-only`
 - **Installation**: install on the account or organization and choose the
   repositories Gemini may access. GitHub shows the "Allow access" screen.

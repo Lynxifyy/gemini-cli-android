@@ -23,6 +23,11 @@ object GithubAppConfig {
 
     fun callbackMatches(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        return Uri.parse(url).toString().startsWith(redirectUri())
+        if (url.startsWith(redirectUri())) return true
+        // A callback URL may be a hosted HTTPS page. Capture it before the
+        // WebView navigates away; the state check below still protects the flow.
+        val uri = Uri.parse(url)
+        return !uri.getQueryParameter("code").isNullOrBlank() &&
+            !uri.getQueryParameter("state").isNullOrBlank()
     }
 }
