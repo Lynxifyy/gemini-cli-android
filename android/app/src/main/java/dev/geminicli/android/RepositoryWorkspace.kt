@@ -25,7 +25,8 @@ object RepositoryWorkspace {
     fun openPicker(context: Context, token: String) {
         RuntimeState.openRepositoryPicker()
         thread(name = "github-repos") {
-            list(token)
+            val fresh = GithubStore.token(context).ifBlank { token }
+            list(fresh)
                 .onSuccess { RuntimeState.updateRepositories(it) }
                 .onFailure { RuntimeState.updateRepositoryError(it.message ?: "Could not load repositories") }
         }
@@ -60,6 +61,7 @@ object RepositoryWorkspace {
         thread(name = "github-clone") {
             val result = runCatching {
                 require(validName.matches(fullName)) { "Invalid repository name" }
+                val fresh = GithubStore.token(context).ifBlank { token }
                 val active = SettingsStore.activeWorkspace(context)
                 val target = if (active.isNotBlank()) {
                     File(active, "repo").canonicalFile
@@ -74,7 +76,7 @@ object RepositoryWorkspace {
                 onProgress("Downloading $fullName")
                 val zip = File(context.cacheDir, "repo-${System.nanoTime()}.zip")
                 try {
-                    download(fullName, token, zip)
+                    download(fullName, fresh, zip)
                     onProgress("Extracting safely")
                     unzip(zip, incoming)
                     if (target.exists()) {
@@ -130,9 +132,14 @@ object RepositoryWorkspace {
             BufferedInputStream(input).use { source ->
                 FileOutputStream(target).use { output ->
                     val buffer = ByteArray(64 * 1024)
+                    var total = 0L
                     while (true) {
                         val read = source.read(buffer)
                         if (read < 0) break
+                        total += read
+                        if (total > 600L * 1024 * 1024) {
+                            throw IllegalStateException("Repository is too large")
+                        }
                         output.write(buffer, 0, read)
                     }
                 }
