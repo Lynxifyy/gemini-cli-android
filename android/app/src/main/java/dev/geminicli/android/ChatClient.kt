@@ -1,6 +1,7 @@
 package dev.geminicli.android
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -15,6 +16,8 @@ class ChatClient(private val context: Context) {
         sessionId: String?,
         mode: String = "chat",
         workspace: String? = null,
+        attachments: List<Attachment> = emptyList(),
+        history: List<Pair<String, String>> = emptyList(),
         onEvent: suspend (JSONObject) -> Unit,
     ): String? {
         val port = RuntimeState.port
@@ -39,11 +42,30 @@ class ChatClient(private val context: Context) {
                 put("apiKey", SettingsStore.apiKey(context))
                 put("model", SettingsStore.model(context))
                 put("approvalMode", SettingsStore.approvalMode(context))
-                put("mode", if (mode == "task") "task" else "chat")
+                put(
+                    "mode",
+                    when (mode) {
+                        "task" -> "task"
+                        "rustbucket" -> "rustbucket"
+                        else -> "chat"
+                    },
+                )
                 workspace?.takeIf { it.isNotBlank() }
                     ?.let { put("workspace", it) }
                     ?: SettingsStore.activeWorkspace(context).takeIf { it.isNotBlank() }
                         ?.let { put("workspace", it) }
+                if (attachments.isNotEmpty()) {
+                    put("attachments", JSONArray().apply {
+                        attachments.forEach { put(it.toJson()) }
+                    })
+                }
+                if (history.isNotEmpty()) {
+                    put("history", JSONArray().apply {
+                        history.forEach { (prompt, answer) ->
+                            put(JSONObject().put("prompt", prompt).put("answer", answer))
+                        }
+                    })
+                }
                 GithubStore.token(context).takeIf { it.isNotBlank() }
                     ?.let { put("githubToken", it) }
             }

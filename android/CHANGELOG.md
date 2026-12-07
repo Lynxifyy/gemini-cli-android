@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.6.3 (2026-12-07)
+
+### Added
+
+- Rustbucket mode alongside Chat and Task. It runs Rustbucket's own agent loop
+  directly against the model API and never starts the Gemini CLI.
+- Rustbucket model choices: Rustbucket Flash, Rustbucket Pro, and Rustbucket
+  Lite. The Rustbucket mode uses a warm black-orange palette instead of the
+  blue-black Gemini palette.
+- Rustbucket can inspect and edit workspace files, run shell commands and
+  project checks, call the native Rustbucket scanner/reviewer/fixer, update the
+  live task card, and show generated files/images in chat.
+- Attached images are sent to Rustbucket as inline image data, and attachment
+  cards open the in-app image/file viewer.
+- Rustbucket keeps recent chat turns as context, so follow-up questions work.
+
+### Fixed
+
+- Rustbucket tool paths and artifacts stay inside the active workspace.
+- Rustbucket mode reports missing API keys, model errors, and timeouts as chat
+  errors instead of failing silently.
+
 ## 1.6.2 (2026-12-06)
 
 ### Fixed

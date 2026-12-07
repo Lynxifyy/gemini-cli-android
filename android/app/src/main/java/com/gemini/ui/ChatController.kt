@@ -148,6 +148,7 @@ class ChatController(
             }
         }
         val workspace = active
+        val history = turns.map { it.q to it.text }
         turns.add(turn)
         busy = true
         scope.launch {
@@ -165,6 +166,8 @@ class ChatController(
                                 sessionId,
                                 mode,
                                 workspace.absolutePath,
+                                attachments = attachments,
+                                history = history,
                             ) { event ->
                                 withContext(Dispatchers.Main) { applyEvent(turn, event, workspace) }
                             }
@@ -343,6 +346,10 @@ class ChatController(
         return when {
             normalized.contains("shell") || normalized.contains("command") -> "Running a command"
             normalized.contains("read_file") || normalized.contains("read_many") -> "Reading files"
+            normalized.contains("list_files") -> "Listing files"
+            normalized.contains("show_file") -> "Showing a file"
+            normalized.contains("rustbucket") -> "Running Rustbucket"
+            normalized.contains("update_task") -> "Updating the task"
             normalized.contains("grep") || normalized.contains("ripgrep") -> "Searching code"
             normalized.contains("glob") -> "Finding files"
             normalized.contains("edit") || normalized.contains("write") -> "Editing code"
@@ -361,12 +368,15 @@ class ChatController(
     private fun toolDetail(name: String, params: JSONObject?): String {
         val key = when {
             name.contains("shell", true) || name.contains("command", true) -> "command"
-            name.contains("read", true) || name.contains("edit", true) || name.contains("write", true) -> "file_path"
+            name.contains("read", true) || name.contains("edit", true) ||
+                name.contains("write", true) || name.contains("show_file", true) -> "path"
             name.contains("grep", true) || name.contains("glob", true) -> "pattern"
             name.contains("web_search", true) -> "query"
             else -> ""
         }
-        val value = if (key.isNotEmpty()) params?.optString(key).orEmpty() else ""
+        val value = if (key.isNotEmpty()) {
+            params?.optString(key).orEmpty().ifBlank { params?.optString("file_path").orEmpty() }
+        } else ""
         return value.replace('\n', ' ').take(140)
     }
 }

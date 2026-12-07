@@ -49,6 +49,12 @@ class ChatStoreTest {
     }
 
     @Test
+    fun preservesRustbucketMode() {
+        ChatStore.save(context, chat("rb", "Rustbucket chat", 40).copy(mode = "rustbucket"))
+        assertEquals("rustbucket", ChatStore.load(context).first().mode)
+    }
+
+    @Test
     fun updatesExistingChatInPlace() {
         ChatStore.save(context, chat("a", "First title", 10))
         ChatStore.save(context, chat("a", "Updated title", 30))

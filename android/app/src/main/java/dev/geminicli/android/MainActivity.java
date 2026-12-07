@@ -200,6 +200,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 new File(project, "intl-shim.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/chat-worker.js",
                 new File(project, "chat-worker.js"));
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-chat-worker.js",
+                new File(project, "rustbucket-chat-worker.js"));
         writeText(new File(project, ".bundle-version"), expected);
     }
 
@@ -208,6 +210,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 && isFile(new File(project, "main.js"), 1000)
                 && isFile(new File(project, "intl-shim.js"), 1000)
                 && isFile(new File(project, "chat-worker.js"), 1000)
+                && isFile(new File(project, "rustbucket-chat-worker.js"), 1000)
                 && isFile(new File(project, "bundle/gemini.js"), 1000);
     }
 

@@ -202,6 +202,7 @@ fun GeminiApp(actions: UiActions) {
     var mode by remember { mutableStateOf(SettingsStore.themeMode(context)) }
     var appearance by remember { mutableStateOf(SettingsStore.appearance(context)) }
     var anim by remember { mutableStateOf(SettingsStore.motion(context)) }
+    var chatMode by remember { mutableStateOf(SettingsStore.mode(context)) }
     SideEffect { MotionOn = anim }
     val dark = when (mode) {
         0 -> true
@@ -209,18 +210,24 @@ fun GeminiApp(actions: UiActions) {
         else -> isSystemInDarkTheme()
     }
 
-    GeminiTheme(dark, appearance) {
+    GeminiTheme(dark, appearance, rustbucket = chatMode == "rustbucket") {
         val p = LocalPal.current
         var route by remember { mutableStateOf("chat") }
         val turns = remember { mutableStateListOf<Turn>() }
         var draft by remember { mutableStateOf("") }
         var modelId by remember { mutableStateOf(SettingsStore.model(context)) }
-        var chatMode by remember { mutableStateOf(SettingsStore.mode(context)) }
         var history by remember { mutableStateOf(ChatStore.load(context)) }
         var saveHistory by remember { mutableStateOf(SettingsStore.saveHistory(context)) }
         val scope = rememberCoroutineScope()
         val chat = remember { ChatController(context, scope) }
         var setupDone by remember { mutableStateOf(SettingsStore.setupComplete(context)) }
+
+        LaunchedEffect(chatMode) {
+            if (chatMode == "rustbucket" && RustbucketModels.none { it.id == modelId }) {
+                modelId = RustbucketModels.first().id
+                SettingsStore.setModel(context, modelId)
+            }
+        }
 
         fun refreshHistory() {
             history = ChatStore.load(context)

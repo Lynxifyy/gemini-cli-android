@@ -187,7 +187,9 @@ object ChatStore {
             updatedAt = item.optLong("updatedAt"),
             sessionId = item.optString("sessionId").takeIf { it.isNotBlank() },
             model = item.optString("model").ifBlank { SettingsStore.DEFAULT_MODEL },
-            mode = if (item.optString("mode") == "task") "task" else "chat",
+            mode = item.optString("mode")
+                .takeIf { it == "task" || it == "rustbucket" }
+                ?: "chat",
             turns = turns,
             workspace = item.optString("workspace").takeIf { it.isNotBlank() },
         )

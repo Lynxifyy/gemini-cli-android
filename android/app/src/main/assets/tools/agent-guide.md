@@ -116,6 +116,7 @@ changes the result and you cannot infer the answer from the workspace.
 Rustbucket is an autonomous coding agent. `rustbucket assist --task "..."` starts a separate
 Gemini CLI task that inspects the workspace, edits files, runs commands and tests, fixes failures,
 and reports the verification it performed. The native binary remains available for fast scans.
+The app's Rustbucket mode runs Rustbucket's own direct model agent and does not start the Gemini CLI.
 
 ```sh
 rustbucket scan

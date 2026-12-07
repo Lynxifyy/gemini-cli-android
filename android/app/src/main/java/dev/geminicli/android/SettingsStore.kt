@@ -46,7 +46,9 @@ object SettingsStore {
     fun motion(context: Context): Boolean = prefs(context).getBoolean("motion", true)
 
     fun mode(context: Context): String =
-        prefs(context).getString("mode", "chat")?.takeIf { it == "task" } ?: "chat"
+        prefs(context).getString("mode", "chat")
+            ?.takeIf { it == "task" || it == "rustbucket" }
+            ?: "chat"
 
     fun saveHistory(context: Context): Boolean = prefs(context).getBoolean("saveHistory", true)
 
@@ -112,7 +114,12 @@ object SettingsStore {
     }
 
     fun setMode(context: Context, value: String) {
-        prefs(context).edit().putString("mode", if (value == "task") "task" else "chat").apply()
+        val mode = when (value) {
+            "task" -> "task"
+            "rustbucket" -> "rustbucket"
+            else -> "chat"
+        }
+        prefs(context).edit().putString("mode", mode).apply()
     }
 
     fun setSaveHistory(context: Context, value: Boolean) {

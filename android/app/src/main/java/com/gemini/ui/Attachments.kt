@@ -40,7 +40,11 @@ private fun attachmentSize(bytes: Long): String = when {
 }
 
 @Composable
-fun AttachmentCard(attachment: Attachment, onRemove: (() -> Unit)?) {
+fun AttachmentCard(
+    attachment: Attachment,
+    onRemove: (() -> Unit)?,
+    onPreview: (() -> Unit)? = null,
+) {
     val p = LocalPal.current
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, attachment.path) {
         value = withContext(Dispatchers.IO) {
@@ -51,11 +55,11 @@ fun AttachmentCard(attachment: Attachment, onRemove: (() -> Unit)?) {
         }
     }
     val landscape = attachment.width >= attachment.height
+    val card = Modifier.widthIn(min = 150.dp, max = 300.dp)
+        .clip(RoundedCornerShape(18.dp))
+        .background(p.input)
     Row(
-        Modifier.widthIn(min = 150.dp, max = 300.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(p.input)
-            .padding(8.dp),
+        (if (onPreview != null) card.clickable(onClick = onPreview) else card).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val image = bitmap

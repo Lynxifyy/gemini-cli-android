@@ -30,6 +30,8 @@ class Pal(
 
 val DarkPal = Pal(Color(0xFF131314), Color(0xFF16277A), Color(0xFF1E1F20), Color(0xFF333537), Color(0xFFE3E3E3), Color(0xFFC4C7C5), Color(0xFF282A2C), Color(0xFFA8C7FA), true)
 val LightPal = Pal(Color(0xFFFFFFFF), Color(0xFFBFD3FF), Color(0xFFF0F4F9), Color(0xFFDDE3EA), Color(0xFF1F1F1F), Color(0xFF444746), Color(0xFFE9EEF6), Color(0xFF0B57D0), false)
+val RustbucketDarkPal = Pal(Color(0xFF0B0806), Color(0xFF8A3A00), Color(0xFF1F1712), Color(0xFF35251B), Color(0xFFFFE9D6), Color(0xFFC9AE99), Color(0xFF2B1C12), Color(0xFFFF9D4D), true)
+val RustbucketLightPal = Pal(Color(0xFFFFF6EC), Color(0xFFFFB26B), Color(0xFFFFE8D2), Color(0xFFFFD6B0), Color(0xFF2A1708), Color(0xFF6B4A2F), Color(0xFFFFDDC0), Color(0xFFB45300), false)
 val LocalPal = staticCompositionLocalOf { DarkPal }
 val GBlue = Color(0xFF4285F4); val GPurple = Color(0xFF9B72CB); val GRed = Color(0xFFD96570); val GYellow = Color(0xFFF9AB00)
 
@@ -54,8 +56,28 @@ fun accentColor(name: String, dark: Boolean): Color {
     return Accents[name] ?: Accents.getValue("blue")
 }
 
-fun appearancePalette(dark: Boolean, appearance: UiAppearance): Pal {
+fun appearancePalette(dark: Boolean, appearance: UiAppearance, rustbucket: Boolean = false): Pal {
     val base = if (dark) DarkPal else LightPal
+    if (rustbucket) {
+        val corner = when (appearance.bubble) {
+            "square" -> 8.dp
+            "minimal" -> 14.dp
+            else -> 24.dp
+        }
+        val rust = if (dark) RustbucketDarkPal else RustbucketLightPal
+        return Pal(
+            bg = rust.bg,
+            glow = rust.glow,
+            input = rust.input,
+            chip = rust.chip,
+            text = rust.text,
+            sub = rust.sub,
+            bubble = if (appearance.bubble == "minimal") rust.input else rust.bubble,
+            accent = rust.accent,
+            dark = dark,
+            corner = corner,
+        )
+    }
     val accent = accentColor(appearance.accent, dark)
     val bg = when {
         dark && appearance.amoled -> Color.Black
@@ -86,9 +108,10 @@ fun appearancePalette(dark: Boolean, appearance: UiAppearance): Pal {
 fun GeminiTheme(
     dark: Boolean,
     appearance: UiAppearance = UiAppearance(),
+    rustbucket: Boolean = false,
     c: @Composable () -> Unit,
 ) {
-    val p = appearancePalette(dark, appearance)
+    val p = appearancePalette(dark, appearance, rustbucket)
     val cs = if (dark) darkColorScheme(primary = p.accent, background = p.bg, surface = p.bg, onSurface = p.text) else lightColorScheme(primary = p.accent, background = p.bg, surface = p.bg, onSurface = p.text)
     val base = LocalDensity.current
     val densityFactor = when (appearance.density) {

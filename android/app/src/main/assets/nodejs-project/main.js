@@ -408,7 +408,12 @@ function handleChat(req, res) {
         typeof body.approvalMode === 'string' && body.approvalMode
           ? body.approvalMode
           : CONFIG.approvalMode;
-      const mode = body.mode === 'task' ? 'task' : 'chat';
+      const mode =
+        body.mode === 'task'
+          ? 'task'
+          : body.mode === 'rustbucket'
+            ? 'rustbucket'
+            : 'chat';
       const workspace =
         typeof body.workspace === 'string' && body.workspace
           ? body.workspace
@@ -419,6 +424,16 @@ function handleChat(req, res) {
       }
       const githubToken =
         typeof body.githubToken === 'string' ? body.githubToken : '';
+      const attachments = Array.isArray(body.attachments)
+        ? body.attachments
+            .filter((item) => item && typeof item === 'object')
+            .slice(0, 8)
+        : [];
+      const history = Array.isArray(body.history)
+        ? body.history
+            .filter((item) => item && typeof item === 'object')
+            .slice(-12)
+        : [];
       if (githubToken) process.env.GITHUB_TOKEN = githubToken;
       else delete process.env.GITHUB_TOKEN;
 
@@ -442,7 +457,9 @@ function handleChat(req, res) {
         }
       }, 15000);
 
-      const worker = new Worker(path.join(ROOT, 'chat-worker.js'), {
+      const workerFile =
+        mode === 'rustbucket' ? 'rustbucket-chat-worker.js' : 'chat-worker.js';
+      const worker = new Worker(path.join(ROOT, workerFile), {
         workerData: {
           bundlePath: path.join(ROOT, 'bundle', 'gemini.js'),
           prompt,
@@ -453,6 +470,8 @@ function handleChat(req, res) {
           mode,
           workspace,
           githubToken,
+          attachments,
+          history,
           rustbucket,
           geminiHome: CONFIG.geminiHome,
           home: CONFIG.home,

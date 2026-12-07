@@ -47,15 +47,26 @@ val Models = listOf(
     ModelChoice("gemma-4-31b-it", "Gemma 4 31B", "Open model"),
 )
 
-fun modelName(id: String): String = Models.firstOrNull { it.id == id }?.name ?: id
+val RustbucketModels = listOf(
+    ModelChoice("gemini-3.5-flash", "Rustbucket Flash", "Fast workspace agent"),
+    ModelChoice("gemini-3.1-pro-preview", "Rustbucket Pro", "Deeper reasoning"),
+    ModelChoice("gemini-3.5-flash-lite", "Rustbucket Lite", "Quick scans and fixes"),
+)
+
+fun modelChoices(mode: String): List<ModelChoice> =
+    if (mode == "rustbucket") RustbucketModels else Models
+
+fun modelName(id: String, mode: String = "chat"): String =
+    modelChoices(mode).firstOrNull { it.id == id }?.name ?: id
 
 @Composable
-fun ModelPill(model: String, onModel: (String) -> Unit) {
+fun ModelPill(model: String, onModel: (String) -> Unit, mode: String = "chat") {
     val p = LocalPal.current
     var open by remember { mutableStateOf(false) }
-    val options = remember(model) {
-        if (Models.any { it.id == model }) Models
-        else listOf(ModelChoice(model, model, "Custom model ID")) + Models
+    val choices = remember(mode) { modelChoices(mode) }
+    val options = remember(model, mode) {
+        if (choices.any { it.id == model }) choices
+        else listOf(ModelChoice(model, model, "Custom model ID")) + choices
     }
     Box {
         Row(
@@ -65,7 +76,7 @@ fun ModelPill(model: String, onModel: (String) -> Unit) {
                 .padding(14.dp, 10.dp),
             verticalAlignment = CenterVertically,
         ) {
-            Text(modelName(model), color = p.text, fontSize = 15.sp)
+            Text(modelName(model, mode), color = p.text, fontSize = 15.sp)
             Icon(
                 if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
                 null,
@@ -95,8 +106,11 @@ fun ModelPill(model: String, onModel: (String) -> Unit) {
 @Composable
 fun ModePill(mode: String, onMode: (String) -> Unit) {
     val p = LocalPal.current
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf("chat" to "Chat", "task" to "Task").forEach { (id, label) ->
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        listOf("chat" to "Chat", "task" to "Task", "rustbucket" to "Rustbucket").forEach { (id, label) ->
             Row(
                 Modifier.clip(RoundedCornerShape(20.dp))
                     .background(if (mode == id) p.chip else Color.Transparent)
@@ -104,8 +118,13 @@ fun ModePill(mode: String, onMode: (String) -> Unit) {
                     .padding(14.dp, 8.dp),
                 verticalAlignment = CenterVertically,
             ) {
-                if (id == "task") {
-                    Icon(Icons.Outlined.Bolt, null, tint = if (mode == id) p.text else p.sub, modifier = Modifier.size(16.dp))
+                if (id == "task" || id == "rustbucket") {
+                    Icon(
+                        if (id == "task") Icons.Outlined.Bolt else Icons.Outlined.Build,
+                        null,
+                        tint = if (mode == id) p.text else p.sub,
+                        modifier = Modifier.size(16.dp),
+                    )
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(label, color = if (mode == id) p.text else p.sub, fontSize = 14.sp)
@@ -124,6 +143,7 @@ fun Composer(
     onImport: () -> Unit,
     onConnectRepository: () -> Unit,
     busy: Boolean,
+    mode: String,
 ) {
     val p = LocalPal.current
     val attachments = RuntimeState.pendingAttachments
@@ -135,9 +155,13 @@ fun Composer(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 attachments.forEach { attachment ->
-                    AttachmentCard(attachment, onRemove = {
-                        RuntimeState.removePendingAttachment(attachment.name)
-                    })
+                    AttachmentCard(
+                        attachment,
+                        onRemove = { RuntimeState.removePendingAttachment(attachment.name) },
+                        onPreview = if (attachment.success) {
+                            { RuntimeState.openPreview(attachment.path) }
+                        } else null,
+                    )
                 }
             }
         }
@@ -181,7 +205,13 @@ fun Composer(
             }
         }
         Box(Modifier.weight(1f)) {
-            if (draft.isEmpty()) Text("Ask Gemini", color = p.sub, fontSize = 18.sp)
+            if (draft.isEmpty()) {
+                Text(
+                    if (mode == "rustbucket") "Ask Rustbucket" else "Ask Gemini",
+                    color = p.sub,
+                    fontSize = 18.sp,
+                )
+            }
             BasicTextField(
                 draft,
                 onDraft,
@@ -190,7 +220,7 @@ fun Composer(
                 cursorBrush = SolidColor(p.text),
             )
         }
-        ModelPill(model, onModel)
+        ModelPill(model, onModel, mode)
         IconButton(
             { if (draft.isNotBlank() && !busy) onSend(draft) },
             enabled = draft.isNotBlank() && !busy,
@@ -210,7 +240,15 @@ fun UserBox(t: Turn) {
                 Modifier.widthIn(max = 520.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                t.attachments.forEach { AttachmentCard(it, onRemove = null) }
+                t.attachments.forEach {
+                    AttachmentCard(
+                        it,
+                        onRemove = null,
+                        onPreview = if (it.success) {
+                            { RuntimeState.openPreview(it.path) }
+                        } else null,
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
         }
@@ -249,11 +287,20 @@ fun LiveStatus(t: Turn) {
 }
 
 @Composable
-fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit) {
+fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit, mode: String = "chat") {
     val p = LocalPal.current
     Row(Modifier.fillMaxWidth()) {
-        Box(Modifier.size(40.dp), Alignment.Center) {
-            if (t.phase < 2 && MotionOn) OrbitDots(40.dp) else GeminiStar(26.dp)
+        if (mode == "rustbucket") {
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(p.chip),
+                Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Build, "Rustbucket", tint = p.accent, modifier = Modifier.size(24.dp))
+            }
+        } else {
+            Box(Modifier.size(40.dp), Alignment.Center) {
+                if (t.phase < 2 && MotionOn) OrbitDots(40.dp) else GeminiStar(26.dp)
+            }
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(top = 8.dp)) {
@@ -333,16 +380,32 @@ fun ChatScreen(
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp),
                     )
+                } else if (mode == "rustbucket") {
+                    Text(
+                        "Rustbucket mode runs only the Rustbucket agent, not Gemini CLI. It can edit files, run checks, and see attached images.",
+                        color = p.sub,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
                 Spacer(Modifier.height(16.dp))
                 LiveQuestion(actions)
-                Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy)
+                Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy, mode)
                 Spacer(Modifier.height(24.dp))
-                listOf(
-                    Icons.Outlined.Newspaper to "Send me a 5-minute morning briefing",
-                    Icons.Outlined.FitnessCenter to "Build a fitness plan that fits my week",
-                    Icons.Outlined.MenuBook to "Walk me through basic guitar chords",
-                ).forEach { (ic, s) ->
+                val suggestions = if (mode == "rustbucket") {
+                    listOf(
+                        Icons.Outlined.Build to "Audit this workspace and fix the highest-impact bug",
+                        Icons.Outlined.Search to "Review this project and explain the risky parts",
+                        Icons.Outlined.PlayArrow to "Run the tests and fix any failures",
+                    )
+                } else {
+                    listOf(
+                        Icons.Outlined.Newspaper to "Send me a 5-minute morning briefing",
+                        Icons.Outlined.FitnessCenter to "Build a fitness plan that fits my week",
+                        Icons.Outlined.MenuBook to "Walk me through basic guitar chords",
+                    )
+                }
+                suggestions.forEach { (ic, s) ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { send(s) }
                             .padding(horizontal = 40.dp, vertical = 14.dp),
@@ -368,7 +431,7 @@ fun ChatScreen(
                 ) {
                     turns.forEach { t ->
                         item { UserBox(t) }
-                        item { GeminiBox(t, actions, onRetry) }
+                        item { GeminiBox(t, actions, onRetry, mode) }
                     }
                 }
                 Column(Modifier.padding(16.dp)) {
@@ -381,9 +444,16 @@ fun ChatScreen(
                             fontSize = 12.sp,
                             modifier = Modifier.padding(start = 12.dp, top = 2.dp),
                         )
+                    } else if (mode == "rustbucket") {
+                        Text(
+                            "Rustbucket mode · native agent · images visible",
+                            color = p.sub,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy)
+                    Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy, mode)
                 }
             }
         }

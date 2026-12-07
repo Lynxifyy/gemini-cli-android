@@ -9,6 +9,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.graphics.Color
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ChatWorkspace
 import dev.geminicli.android.GithubStore
@@ -78,6 +79,27 @@ class UiSmokeTest {
         compose.onNodeWithText("Task").performClick()
         compose.onNodeWithText("Task mode can edit files and run tools in the workspace.").assertExists()
         assert(SettingsStore.mode(RuntimeEnvironment.getApplication()) == "task")
+    }
+
+    @Test
+    fun rustbucketModeShowsHintAndPersists() {
+        compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithText("Rustbucket").performClick()
+        compose.onNodeWithText(
+            "Rustbucket mode runs only the Rustbucket agent, not Gemini CLI. It can edit files, run checks, and see attached images.",
+        ).assertExists()
+        compose.waitForIdle()
+        val context = RuntimeEnvironment.getApplication()
+        assert(SettingsStore.mode(context) == "rustbucket")
+        assert(SettingsStore.model(context) == "gemini-3.5-flash")
+    }
+
+    @Test
+    fun rustbucketPaletteUsesWarmBlackAndOrangeGlow() {
+        val palette = appearancePalette(true, dev.geminicli.android.UiAppearance(), rustbucket = true)
+        assert(palette.bg == Color(0xFF0B0806))
+        assert(palette.glow.red > palette.glow.blue)
+        assert(palette.accent == Color(0xFFFF9D4D))
     }
 
     @Test

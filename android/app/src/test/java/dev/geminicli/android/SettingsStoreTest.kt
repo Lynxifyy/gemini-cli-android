@@ -56,6 +56,14 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun rustbucketModePersistsAndUnknownModesFallBack() {
+        SettingsStore.setMode(context, "rustbucket")
+        assertEquals("rustbucket", SettingsStore.mode(context))
+        SettingsStore.setMode(context, "nonsense")
+        assertEquals("chat", SettingsStore.mode(context))
+    }
+
+    @Test
     fun taskStoreReadsTheActiveWorkspace() {
         val workspace = File(context.cacheDir, "task-workspace").apply { mkdirs() }
         SettingsStore.setActiveWorkspace(context, workspace.absolutePath)
