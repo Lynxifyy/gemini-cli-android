@@ -353,6 +353,7 @@ fun GeminiApp(actions: UiActions) {
                     onConnectRepository = { actions.connectRepository() },
                     onRetry = { chat.retry(it, turns, chatMode) },
                     busy = chat.busy,
+                    onStop = { chat.cancel(turns) },
                     actions = actions,
                 )
                 "search" -> SearchScreen(history, { openChat(it) }, { deleteChat(it) })

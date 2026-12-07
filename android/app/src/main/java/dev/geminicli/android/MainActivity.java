@@ -206,6 +206,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 new File(project, "rustbucket-tools.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-search.js",
                 new File(project, "rustbucket-search.js"));
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-media.js",
+                new File(project, "rustbucket-media.js"));
         writeText(new File(project, ".bundle-version"), expected);
     }
 
@@ -217,6 +219,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 && isFile(new File(project, "rustbucket-chat-worker.js"), 1000)
                 && isFile(new File(project, "rustbucket-tools.js"), 1000)
                 && isFile(new File(project, "rustbucket-search.js"), 1000)
+                && isFile(new File(project, "rustbucket-media.js"), 1000)
                 && isFile(new File(project, "bundle/gemini.js"), 1000);
     }
 
@@ -662,6 +665,11 @@ public class MainActivity extends ComponentActivity implements UiActions {
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
         if (lower.endsWith(".webp")) return "image/webp";
         if (lower.endsWith(".gif")) return "image/gif";
+        if (lower.endsWith(".mp4")) return "video/mp4";
+        if (lower.endsWith(".webm")) return "video/webm";
+        if (lower.endsWith(".mkv")) return "video/x-matroska";
+        if (lower.endsWith(".avi")) return "video/x-msvideo";
+        if (lower.endsWith(".mov")) return "video/quicktime";
         if (lower.endsWith(".svg")) return "image/svg+xml";
         if (lower.endsWith(".pdf")) return "application/pdf";
         if (lower.endsWith(".zip")) return "application/zip";

@@ -62,6 +62,22 @@ class ArtifactParserTest {
     }
 
     @Test
+    fun parsesVideoArtifactsWithoutMarkingThemAsImages() {
+        val root = File.createTempFile("artifact-video", "").apply { delete(); mkdirs() }
+        File(root, "clip.mp4").writeBytes(byteArrayOf(1, 2, 3, 4))
+        val array = JSONArray().put(
+            JSONObject()
+                .put("kind", "video")
+                .put("path", "clip.mp4")
+                .put("name", "clip.mp4"),
+        )
+        val parsed = ArtifactParser.parseArtifacts(array, root)
+        assertEquals("video", parsed.single().display)
+        assertEquals(false, parsed.single().isImage)
+        root.deleteRecursively()
+    }
+
+    @Test
     fun ignoresPathsOutsideWorkspace() {
         val root = File.createTempFile("artifact", "").apply { delete(); mkdirs() }
         val outside = File.createTempFile("outside", ".txt").apply { writeText("no") }

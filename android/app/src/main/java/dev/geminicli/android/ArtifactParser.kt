@@ -68,7 +68,9 @@ object ArtifactParser {
             candidate
         }.getOrNull() ?: return null
         if (!file.isFile) return null
-        val kind = json.optString("kind", "file").lowercase().let { if (it == "image") "image" else "file" }
+        val kind = json.optString("kind", "file").lowercase().let {
+            if (it == "image" || it == "video") it else "file"
+        }
         val name = json.optString("name").ifBlank {
             runCatching { file.relativeTo(root).path }.getOrDefault(file.name)
         }

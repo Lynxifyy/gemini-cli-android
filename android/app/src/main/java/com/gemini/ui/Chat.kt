@@ -144,6 +144,7 @@ fun Composer(
     onConnectRepository: () -> Unit,
     busy: Boolean,
     mode: String,
+    onStop: () -> Unit,
 ) {
     val p = LocalPal.current
     val attachments = RuntimeState.pendingAttachments
@@ -221,11 +222,17 @@ fun Composer(
             )
         }
         ModelPill(model, onModel, mode)
-        IconButton(
-            { if (draft.isNotBlank() && !busy) onSend(draft) },
-            enabled = draft.isNotBlank() && !busy,
-        ) {
-            Icon(Icons.Outlined.Send, "Send", tint = if (draft.isNotBlank() && !busy) p.text else p.sub)
+        if (busy) {
+            IconButton(onStop) {
+                Icon(Icons.Outlined.Stop, "Stop", tint = p.text)
+            }
+        } else {
+            IconButton(
+                { if (draft.isNotBlank()) onSend(draft) },
+                enabled = draft.isNotBlank(),
+            ) {
+                Icon(Icons.Outlined.Send, "Send", tint = if (draft.isNotBlank()) p.text else p.sub)
+            }
         }
         }
     }
@@ -348,6 +355,7 @@ fun ChatScreen(
     onConnectRepository: () -> Unit,
     onRetry: (String) -> Unit,
     busy: Boolean,
+    onStop: () -> Unit,
     actions: UiActions,
 ) {
     val p = LocalPal.current
@@ -382,7 +390,7 @@ fun ChatScreen(
                     )
                 } else if (mode == "rustbucket") {
                     Text(
-                        "Rustbucket is standalone: 81 tools, fast code search, web research, automatic model fallback, and C# for 2D/3D work. It never starts Gemini CLI.",
+                        "Rustbucket is standalone: 84 tools, fast code search, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
                         color = p.sub,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp),
@@ -390,7 +398,7 @@ fun ChatScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 LiveQuestion(actions)
-                Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy, mode)
+                Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy, mode, onStop)
                 Spacer(Modifier.height(24.dp))
                 val suggestions = if (mode == "rustbucket") {
                     listOf(
@@ -454,7 +462,7 @@ fun ChatScreen(
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy, mode)
+                    Composer(draft, onDraft, model, onModel, send, onImport, onConnectRepository, busy, mode, onStop)
                 }
             }
         }

@@ -12,12 +12,13 @@ const https = require('node:https');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createToolkit } = require('./rustbucket-tools.js');
+const { createToolkit: createMediaToolkit } = require('./rustbucket-media.js');
 
 const data = workerData || {};
 const WORKSPACE = path.resolve(data.workspace || process.cwd());
 const API_KEY = String(data.apiKey || process.env.GEMINI_API_KEY || '');
 const MODEL = normalizeModel(data.model);
-const MAX_STEPS = 10;
+const MAX_RUNTIME_MS = 45 * 60 * 1000;
 const MAX_TOOL_CHARS = 60_000;
 const FALLBACK_MODELS = [
   'gemini-3.5-flash',
@@ -37,7 +38,8 @@ const MODEL_CHAIN = [
   ),
 ];
 const pendingArtifacts = [];
-const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
+const VIDEO_EXT = /\.(mp4|webm|mov|mkv|avi|m4v)$/i;
 const SKIP = new Set([
   '.git',
   '.gemini',
@@ -109,7 +111,11 @@ function recordArtifact(absolute) {
   if (!stat.isFile()) return null;
   const name = relative(absolute);
   const record = {
-    kind: IMAGE_EXT.test(absolute) ? 'image' : 'file',
+    kind: IMAGE_EXT.test(absolute)
+      ? 'image'
+      : VIDEO_EXT.test(absolute)
+        ? 'video'
+        : 'file',
     path: name,
     name,
     size: stat.size,
@@ -261,6 +267,13 @@ function updateTask(args) {
   return `task ${name}: ${progress}% ${status}`;
 }
 
+const mediaToolkit = createMediaToolkit({
+  workspace: WORKSPACE,
+  inside,
+  recordArtifact,
+  runShell,
+});
+
 const toolkit = createToolkit({
   workspace: WORKSPACE,
   inside,
@@ -274,6 +287,7 @@ const toolkit = createToolkit({
 
 async function executeTool(name, args) {
   if (toolkit.has(name)) return toolkit.execute(name, args);
+  if (mediaToolkit.has(name)) return mediaToolkit.execute(name, args);
   const input = args && typeof args === 'object' ? args : {};
   switch (name) {
     case 'list_files': {
@@ -282,7 +296,7 @@ async function executeTool(name, args) {
       return out.join('\n') || '(empty directory)';
     }
     case 'read_file':
-      return truncate(readTextFile(pathArg(input)), 50_000);
+      return truncate(readTextFile(pathArg(input)), 200_000);
     case 'write_file': {
       const absolute = inside(pathArg(input));
       const content = String(
@@ -429,7 +443,7 @@ const BASE_TOOLS = [
   },
 ];
 
-const TOOLS = BASE_TOOLS.concat(toolkit.tools);
+const TOOLS = BASE_TOOLS.concat(toolkit.tools, mediaToolkit.tools);
 
 const SYSTEM = [
   'You are Rustbucket, a standalone autonomous coding and research agent running directly on Android.',
@@ -438,6 +452,9 @@ const SYSTEM = [
   'Use list_files, read_file, search_text, and rustbucket_symbols to understand code; write_file, search_replace, and the edit tools to change it; run_tests/run_build for verification.',
   'Use web_search and web_fetch for research. Use csharp_project/unity_script/godot_project/monogame_project for 2D or 3D work.',
   'Rustbucket Search is your fast code index: rustbucket_search, search_text, search_symbols, rustbucket_outline, and rustbucket_metrics.',
+  'Write complete files, not fragments. For long files, write the first complete chunk with write_file and append the remaining complete chunks with append_file. Never leave placeholders or truncated code.',
+  'Create real media with create_image, create_chart, and create_video. Call show_file for every generated file, image, chart, or video the user should see.',
+  'Continue working through as many tool calls as the task needs. Do not stop early or invent a tool-call limit; finish the task, verify it, then answer.',
   'Call show_file for every generated file or image the user should see. Use update_task for multi-step work.',
   'Do not claim a check passed unless you actually ran it. Finish with a concise summary of changed files and checks.',
 ].join(' ');
@@ -449,7 +466,7 @@ function requestModel(contents, model, system) {
       systemInstruction: { parts: [{ text: system || SYSTEM }] },
       tools: [{ functionDeclarations: TOOLS }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-      generationConfig: { temperature: 0.15, maxOutputTokens: 8192 },
+      generationConfig: { temperature: 0.15, maxOutputTokens: 32768 },
     });
     const base =
       process.env.RUSTBUCKET_API_BASE ||
@@ -529,6 +546,7 @@ function imagePart(attachment) {
     const stat = fs.statSync(absolute);
     if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return null;
     const ext = path.extname(absolute).toLowerCase();
+    if (ext === '.svg') return null;
     const mime =
       ext === '.png'
         ? 'image/png'
@@ -580,6 +598,34 @@ function friendlyError(error) {
   return message;
 }
 
+function textAttachmentPart(attachment) {
+  if (!attachment || !attachment.path || attachment.isImage) return null;
+  try {
+    const absolute = path.resolve(WORKSPACE, String(attachment.path));
+    const rel = path.relative(WORKSPACE, absolute);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    const stat = fs.statSync(absolute);
+    if (!stat.isFile() || stat.size > 64 * 1024) return null;
+    const text = fs.readFileSync(absolute, 'utf8');
+    return `Attached file: ${attachment.name || path.basename(absolute)}\n\n${text}`;
+  } catch {
+    return null;
+  }
+}
+
+async function emitText(text) {
+  const value = String(text || '');
+  if (!value) return;
+  for (let offset = 0; offset < value.length; offset += 180) {
+    post({
+      type: 'message',
+      role: 'assistant',
+      content: value.slice(offset, offset + 180),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 8));
+  }
+}
+
 async function main() {
   if (!API_KEY) {
     fail('Rustbucket needs a model API key. Add one in Settings → API key.');
@@ -587,7 +633,7 @@ async function main() {
   }
   const contents = [];
   const history = Array.isArray(data.history) ? data.history : [];
-  for (const item of history.slice(-12)) {
+  for (const item of history.slice(-24)) {
     const prompt = String((item && item.prompt) || '').trim();
     const answer = String((item && item.answer) || '').trim();
     if (prompt) contents.push({ role: 'user', parts: [{ text: prompt }] });
@@ -599,8 +645,12 @@ async function main() {
     : [];
   for (const attachment of attachments) {
     const part = imagePart(attachment);
-    if (part)
+    if (part) {
       userParts.push({ text: part.text }, { inlineData: part.inlineData });
+      continue;
+    }
+    const textPart = textAttachmentPart(attachment);
+    if (textPart) userParts.push({ text: textPart });
   }
   contents.push({ role: 'user', parts: userParts });
 
@@ -613,7 +663,13 @@ async function main() {
     : SYSTEM;
   let finalText = '';
   let modelIndex = 0;
-  for (let step = 0; step < MAX_STEPS; step++) {
+  const deadline = Date.now() + MAX_RUNTIME_MS;
+  for (let step = 0; ; step++) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        'Rustbucket stopped after 45 minutes. Ask it to continue from the current workspace state.',
+      );
+    }
     let response;
     let lastError;
     for (let attempt = modelIndex; attempt < MODEL_CHAIN.length; attempt++) {
@@ -654,7 +710,10 @@ async function main() {
       break;
     }
     contents.push({ role: 'model', parts });
-    if (text) finalText = text;
+    if (text) {
+      finalText = text;
+      await emitText(text.endsWith('\n') ? text : `${text}\n`);
+    }
     const responses = [];
     for (const part of calls) {
       const call = part.functionCall;
@@ -682,7 +741,7 @@ async function main() {
   if (!finalText)
     finalText =
       'Rustbucket reached the tool-call limit without a final answer.';
-  post({ type: 'message', role: 'assistant', content: finalText });
+  await emitText(finalText);
   post({ type: 'result', status: 'success' });
 }
 

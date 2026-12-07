@@ -16,8 +16,10 @@ import dev.geminicli.android.SavedChat
 import dev.geminicli.android.SavedTurn
 import dev.geminicli.android.SettingsStore
 import dev.geminicli.android.WorkspaceFiles
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,6 +36,7 @@ class ChatController(
     private var statusToken: Int = 0
     private var workspace: File? = null
     private var rateLimitEvent: RateLimit? = null
+    private var job: Job? = null
 
     init {
         beginNewChat()
@@ -151,7 +154,7 @@ class ChatController(
         val history = turns.map { it.q to it.text }
         turns.add(turn)
         busy = true
-        scope.launch {
+        job = scope.launch {
             val before = withContext(Dispatchers.IO) { WorkspaceFiles.snapshot(workspace) }
             try {
                 var next: String? = null
@@ -208,6 +211,8 @@ class ChatController(
                         ArtifactParser.parseWorkspace(workspace)
                 }
                 addArtifacts(turn, changed)
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
                     if (turn.text.isBlank()) {
@@ -215,7 +220,11 @@ class ChatController(
                         turn.text = if (rate != null) {
                             RateLimitParser.friendly(rate)
                         } else {
-                            "Could not reach the CLI backend: ${error.message ?: error}"
+                            if (mode == "rustbucket") {
+                                "Could not reach the Rustbucket backend: ${error.message ?: error}"
+                            } else {
+                                "Could not reach the CLI backend: ${error.message ?: error}"
+                            }
                         }
                     }
                     turn.phase = 2
@@ -224,10 +233,25 @@ class ChatController(
                 withContext(Dispatchers.Main) {
                     if (turn.phase != 2) turn.phase = 2
                     busy = false
+                    job = null
                     persist(turns)
                 }
             }
         }
+    }
+
+    fun cancel(turns: MutableList<Turn>) {
+        job?.cancel()
+        job = null
+        busy = false
+        turns.lastOrNull()?.let { turn ->
+            if (turn.phase != 2) {
+                turn.phase = 2
+                turn.status = "Stopped"
+                if (turn.text.isBlank()) turn.text = "Stopped."
+            }
+        }
+        persist(turns)
     }
 
     fun retry(prompt: String, turns: MutableList<Turn>, mode: String) {

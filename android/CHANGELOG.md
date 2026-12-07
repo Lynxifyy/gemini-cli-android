@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.8.0 (2026-12-07)
+
+### Added
+
+- Rustbucket media tools: `create_image` writes real PNG or SVG images,
+  `create_chart` renders data as a PNG bar chart, and `create_video` writes
+  MP4/WebM through ffmpeg or an uncompressed AVI plus animated GIF fallback.
+  Rustbucket now has 84 tools.
+- Rustbucket chat is more capable: intermediate and final text stream into the
+  chat, text attachments are inlined for the model, history keeps 24 turns,
+  output limit is 32k tokens, and the composer has a Stop button.
+- Video artifacts get an in-app video preview; GIFs animate in the preview.
+
+### Fixed
+
+- Removed Rustbucket's 10-step tool-call cap. It now keeps working through as
+  many tool calls as the task needs, with a 45-minute wall-clock safety deadline
+  instead of a step limit.
+- Rustbucket now writes complete files and can append additional complete chunks
+  with `append_file`; the prompt explicitly forbids placeholders and truncated
+  code.
+- Rustbucket backend errors now say "Rustbucket backend" instead of "CLI
+  backend".
+
 ## 1.7.0 (2026-12-07)
 
 ### Added

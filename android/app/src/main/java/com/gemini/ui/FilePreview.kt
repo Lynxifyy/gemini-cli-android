@@ -2,8 +2,12 @@ package com.gemini.ui
 
 import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.ImageView
+import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -38,6 +42,7 @@ private fun previewKind(name: String): String {
         "html", "htm" -> "html"
         "xml", "svg" -> "xml"
         "png", "jpg", "jpeg", "gif", "webp", "bmp" -> "image"
+        "mp4", "webm", "mkv", "avi", "mov", "m4v", "3gp" -> "video"
         "json", "txt", "md", "kt", "java", "js", "ts", "py", "lua", "css", "gradle" -> "text"
         else -> "text"
     }
@@ -94,7 +99,36 @@ fun FilePreviewDialog(path: String, actions: UiActions) {
                             kind,
                             "file://${file.parentFile?.absolutePath ?: ""}/",
                         )
+                        "video" -> AndroidView(
+                            factory = { context ->
+                                VideoView(context).apply {
+                                    setVideoPath(path)
+                                    setOnPreparedListener { player ->
+                                        player.isLooping = true
+                                        start()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
                         "image" -> {
+                            if (file.extension.equals("gif", true) && Build.VERSION.SDK_INT >= 28) {
+                                AndroidView(
+                                    factory = { context ->
+                                        ImageView(context).apply {
+                                            scaleType = ImageView.ScaleType.FIT_CENTER
+                                            runCatching {
+                                                setImageDrawable(
+                                                    ImageDecoder.decodeDrawable(
+                                                        ImageDecoder.createSource(file),
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
                             val image = bitmap
                             if (image != null) {
                                 Image(
@@ -105,6 +139,7 @@ fun FilePreviewDialog(path: String, actions: UiActions) {
                                 )
                             } else {
                                 Text("Could not open image", color = p.sub, modifier = Modifier.padding(16.dp))
+                            }
                             }
                         }
                         else -> Text(
