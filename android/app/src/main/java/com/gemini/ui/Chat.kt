@@ -390,7 +390,7 @@ fun ChatScreen(
                     )
                 } else if (mode == "rustbucket") {
                     Text(
-                        "Rustbucket is standalone: 84 tools, fast code search, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
+                        "Rustbucket is standalone: 88 tools, a local Rust + C++ brain, fast code search, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
                         color = p.sub,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp),

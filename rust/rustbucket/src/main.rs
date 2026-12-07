@@ -1,16 +1,34 @@
-//! Rustbucket: a small, dependency-free autonomous coding agent.
+//! Rustbucket: a small, dependency-free local coding brain.
 //!
-//! It audits a workspace, reviews risky code, runs project checks when the
-//! toolchain is present, writes a report, and records credit for Gemini.
+//! The binary has two jobs:
+//!   1. Deterministic workspace intelligence that works without a model API.
+//!   2. A compact local planner/assistant that the Android worker can use when
+//!      a hosted model is missing, rate-limited, or simply unnecessary.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const VERSION: &str = "0.2.0";
 const SKIP: &[&str] = &[
-    ".git", ".gemini", "node_modules", "target", "build", ".gradle", ".idea",
-    "dist", "out", ".rustbucket",
+    ".git",
+    ".gemini",
+    "node_modules",
+    "target",
+    "build",
+    ".gradle",
+    ".idea",
+    "dist",
+    "out",
+    ".rustbucket",
+    ".openhands",
+    ".kotlin",
+    "bundle",
+    "coverage",
+    ".cache",
+    ".venv",
 ];
 const MAX_TEXT: u64 = 2 * 1024 * 1024;
 
@@ -19,7 +37,15 @@ struct FileInfo {
     path: PathBuf,
     rel: String,
     size: u64,
+    lines: usize,
     text: Option<String>,
+}
+
+struct Hit {
+    path: String,
+    line: usize,
+    snippet: String,
+    score: usize,
 }
 
 fn arg(name: &str) -> Option<String> {
@@ -35,8 +61,12 @@ fn has(name: &str) -> bool {
 }
 
 fn workspace() -> PathBuf {
-    let value = arg("--workspace").or_else(|| env::var("AGENT_CWD").ok()).unwrap_or_else(|| ".".into());
-    PathBuf::from(value.clone()).canonicalize().unwrap_or_else(|_| PathBuf::from(value))
+    let value = arg("--workspace")
+        .or_else(|| env::var("AGENT_CWD").ok())
+        .unwrap_or_else(|| ".".into());
+    PathBuf::from(value.clone())
+        .canonicalize()
+        .unwrap_or_else(|_| PathBuf::from(value))
 }
 
 fn json(value: &str) -> String {
@@ -53,6 +83,17 @@ fn json(value: &str) -> String {
         }
     }
     out
+}
+
+fn json_array(values: &[String]) -> String {
+    format!(
+        "[{}]",
+        values
+            .iter()
+            .map(|value| format!("\"{}\"", json(value)))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 
 fn walk(root: &Path, dir: &Path, files: &mut Vec<FileInfo>) {
@@ -83,11 +124,23 @@ fn walk(root: &Path, dir: &Path, files: &mut Vec<FileInfo>) {
             .to_string_lossy()
             .replace('\\', "/");
         let text = if metadata.len() <= MAX_TEXT {
-            fs::read(&path).ok().and_then(|bytes| String::from_utf8(bytes).ok())
+            fs::read(&path)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
         } else {
             None
         };
-        files.push(FileInfo { path, rel, size: metadata.len(), text });
+        let lines = text
+            .as_ref()
+            .map(|value| value.lines().count().max(1))
+            .unwrap_or(0);
+        files.push(FileInfo {
+            path,
+            rel,
+            size: metadata.len(),
+            lines,
+            text,
+        });
     }
 }
 
@@ -122,103 +175,366 @@ fn language(ext: &str) -> &'static str {
         "yml" | "yaml" => "YAML",
         "html" | "htm" => "HTML",
         "css" => "CSS",
+        "sql" => "SQL",
         _ => "Other",
     }
 }
 
 fn ext(path: &Path) -> String {
-    path.extension().map(|value| value.to_string_lossy().to_lowercase()).unwrap_or_default()
+    path.extension()
+        .map(|value| value.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
-fn print_scan(root: &Path, files: &[FileInfo], as_json: bool) {
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    let mut todos = Vec::new();
-    let mut large = Vec::new();
+fn is_textual(ext: &str) -> bool {
+    matches!(
+        ext,
+        "rs" | "kt"
+            | "kts"
+            | "java"
+            | "js"
+            | "mjs"
+            | "cjs"
+            | "ts"
+            | "tsx"
+            | "py"
+            | "go"
+            | "c"
+            | "h"
+            | "cc"
+            | "cpp"
+            | "hpp"
+            | "cxx"
+            | "swift"
+            | "rb"
+            | "php"
+            | "cs"
+            | "sh"
+            | "bash"
+            | "json"
+            | "md"
+            | "xml"
+            | "gradle"
+            | "toml"
+            | "yml"
+            | "yaml"
+            | "html"
+            | "htm"
+            | "css"
+            | "sql"
+            | "txt"
+    )
+}
+
+fn tokenize(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in value.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            current.push(ch.to_ascii_lowercase());
+        } else if !current.is_empty() {
+            if current.len() > 1 {
+                out.push(current.clone());
+            }
+            current.clear();
+        }
+    }
+    if current.len() > 1 {
+        out.push(current);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn language_counts(files: &[FileInfo]) -> Vec<(String, usize)> {
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for file in files {
         let lang = language(&ext(&file.path)).to_string();
-        if let Some(item) = counts.iter_mut().find(|(name, _)| *name == lang) {
-            item.1 += 1;
-        } else {
-            counts.push((lang, 1));
-        }
-        if file.size > 512 * 1024 {
-            large.push(file.rel.clone());
-        }
-        if let Some(text) = &file.text {
-            for (number, line) in text.lines().enumerate() {
-                let upper = line.to_uppercase();
-                if upper.contains("TODO") || upper.contains("FIXME") || upper.contains("HACK") {
-                    todos.push(format!("{}:{}: {}", file.rel, number + 1, line.trim()));
+        *counts.entry(lang).or_insert(0) += 1;
+    }
+    let mut values: Vec<(String, usize)> = counts.into_iter().collect();
+    values.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    values
+}
+
+fn todos(files: &[FileInfo], limit: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in files {
+        let Some(text) = &file.text else { continue };
+        for (number, line) in text.lines().enumerate() {
+            let upper = line.to_uppercase();
+            if upper.contains("TODO")
+                || upper.contains("FIXME")
+                || upper.contains("HACK")
+                || upper.contains("XXX")
+            {
+                out.push(format!("{}:{}: {}", file.rel, number + 1, line.trim()));
+                if out.len() >= limit {
+                    return out;
                 }
             }
         }
     }
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
-    if as_json {
-        println!(
-            "{{\"workspace\":\"{}\",\"files\":{},\"languages\":[{}],\"todos\":{},\"largeFiles\":{}}}",
-            json(&root.to_string_lossy()),
-            files.len(),
-            counts.iter().map(|(name, count)| format!("{{\"name\":\"{}\",\"files\":{}}}", json(name), count)).collect::<Vec<_>>().join(","),
-            todos.len(),
-            large.len()
-        );
-        return;
-    }
-    println!("Rustbucket scan: {}", root.display());
-    println!("{} files", files.len());
-    for (name, count) in counts {
-        println!("  {:<12} {}", name, count);
-    }
-    println!("TODOs/FIXMEs: {}", todos.len());
-    for line in todos.iter().take(20) {
-        println!("  {}", line);
-    }
-    if !large.is_empty() {
-        println!("Large files:");
-        for file in large.iter().take(10) {
-            println!("  {}", file);
-        }
-    }
+    out
 }
 
-fn review(files: &[FileInfo]) -> Vec<String> {
-    let mut findings = Vec::new();
+fn findings(files: &[FileInfo]) -> Vec<String> {
     let patterns = [
         ("unwrap()", "panic risk: unwrap on a fallible value"),
+        ("expect(", "panic risk: expect on a fallible value"),
         ("panic!(", "explicit panic"),
+        ("unsafe {", "unsafe block"),
         ("eval(", "dynamic code execution"),
         ("exec(", "process execution"),
+        ("system(", "process execution"),
         ("child_process", "process execution"),
         ("rm -rf", "destructive shell command"),
         ("chmod 777", "world-writable permission"),
         ("http://", "plaintext HTTP URL"),
+        ("BEGIN PRIVATE KEY", "private key material"),
+        ("AKIA", "possible AWS access key"),
+        ("ghp_", "possible GitHub token"),
+        ("sk-", "possible API token"),
         ("password", "possible secret"),
         ("api_key", "possible secret"),
-        ("BEGIN PRIVATE KEY", "private key material"),
     ];
+    let mut out = Vec::new();
     for file in files {
         let Some(text) = &file.text else { continue };
-        if !matches!(ext(&file.path).as_str(), "rs" | "kt" | "java" | "js" | "ts" | "py" | "sh" | "yml" | "yaml" | "json" | "xml") {
+        let extension = ext(&file.path);
+        if !is_textual(&extension) {
             continue;
         }
         for (number, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
             for (needle, label) in patterns {
-                if line.contains(needle) {
-                    findings.push(format!("{}:{}: {}: {}", file.rel, number + 1, label, line.trim()));
+                if !line.contains(needle) {
+                    continue;
+                }
+                if matches!(needle, "password" | "api_key")
+                    && !line.contains('=')
+                    && !line.contains(':')
+                {
+                    continue;
+                }
+                if line.contains("${{") {
+                    continue;
+                }
+                out.push(format!(
+                    "{}:{}: {}: {}",
+                    file.rel,
+                    number + 1,
+                    label,
+                    trimmed
+                ));
+                if out.len() >= 1000 {
+                    return out;
+                }
+            }
+        }
+        if file.rel.ends_with(".env") {
+            out.push(format!("{}: secret-bearing env file", file.rel));
+        }
+    }
+    out
+}
+
+fn search(files: &[FileInfo], query: &str, limit: usize) -> Vec<Hit> {
+    let tokens = tokenize(query);
+    if tokens.is_empty() {
+        return Vec::new();
+    }
+    let phrase = query.trim().to_lowercase();
+    let mut hits = Vec::new();
+    for file in files {
+        let Some(text) = &file.text else { continue };
+        let lower = text.to_lowercase();
+        let mut score = 0usize;
+        for token in &tokens {
+            let count = lower.matches(token).count();
+            if count > 0 {
+                score += count.min(40);
+                if file.rel.to_lowercase().contains(token) {
+                    score += 8;
+                }
+            }
+        }
+        if score == 0 {
+            continue;
+        }
+        let line_index = lower
+            .find(&phrase)
+            .map(|offset| lower[..offset].matches('\n').count());
+        let line = line_index.unwrap_or(0);
+        let snippet = text
+            .lines()
+            .nth(line)
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(240)
+            .collect::<String>();
+        hits.push(Hit {
+            path: file.rel.clone(),
+            line: line + 1,
+            snippet,
+            score: score + if line_index.is_some() { 12 } else { 0 },
+        });
+    }
+    hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.path.cmp(&b.path)));
+    hits.truncate(limit.max(1).min(200));
+    hits
+}
+
+fn symbol_name(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let keywords = [
+        "pub fn ",
+        "fn ",
+        "class ",
+        "interface ",
+        "object ",
+        "struct ",
+        "enum ",
+        "trait ",
+        "impl ",
+        "fun ",
+        "function ",
+        "def ",
+        "const ",
+        "let ",
+        "var ",
+        "type ",
+        "export class ",
+    ];
+    for keyword in keywords {
+        if let Some(rest) = trimmed.strip_prefix(keyword) {
+            let name = rest
+                .chars()
+                .take_while(|ch| ch.is_ascii_alphanumeric() || *ch == '_' || *ch == '$')
+                .collect::<String>();
+            if !name.is_empty() {
+                return Some(name);
+            }
+        }
+    }
+    None
+}
+
+fn symbols_from(text: &str) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (number, line) in text.lines().enumerate() {
+        if let Some(name) = symbol_name(line) {
+            out.push((number + 1, name));
+        }
+    }
+    out
+}
+
+fn symbols(files: &[FileInfo], query: &str, limit: usize) -> Vec<(String, usize, String)> {
+    let needle = query.to_lowercase();
+    let mut out = Vec::new();
+    for file in files {
+        let Some(text) = &file.text else { continue };
+        for (line, name) in symbols_from(text) {
+            if needle.is_empty() || name.to_lowercase().contains(&needle) {
+                out.push((file.rel.clone(), line, name));
+                if out.len() >= limit {
+                    return out;
                 }
             }
         }
     }
-    findings
+    out
+}
+
+fn outline(files: &[FileInfo], target: &str) -> Option<(String, usize, Vec<(usize, String)>)> {
+    let target = target.trim_start_matches("./");
+    files.iter().find(|file| file.rel == target).and_then(|file| {
+        file.text
+            .as_ref()
+            .map(|text| (file.rel.clone(), file.lines, symbols_from(text)))
+    })
+}
+
+fn metrics(files: &[FileInfo]) -> (usize, u64, usize, usize, usize) {
+    let bytes = files.iter().map(|file| file.size).sum();
+    let lines = files.iter().map(|file| file.lines).sum();
+    let symbols = files
+        .iter()
+        .filter_map(|file| file.text.as_ref())
+        .map(|text| symbols_from(text).len())
+        .sum();
+    let mut tokens = 0usize;
+    for file in files {
+        if let Some(text) = &file.text {
+            tokens += tokenize(text).len();
+        }
+    }
+    (files.len(), bytes, lines, symbols, tokens)
+}
+
+fn plan(files: &[FileInfo], findings: &[String], task: &str) -> Vec<String> {
+    let (file_count, _bytes, lines, symbols, _tokens) = metrics(files);
+    let todo = todos(files, 20);
+    let mut out = vec![format!(
+        "Map the workspace: {} files, {} lines, {} symbols.",
+        file_count, lines, symbols
+    )];
+    if !findings.is_empty() {
+        out.push(format!(
+            "Review {} high-signal finding(s), starting with panic/secret/process risks.",
+            findings.len()
+        ));
+    }
+    if !todo.is_empty() {
+        out.push(format!(
+            "Resolve or explicitly defer {} TODO/FIXME item(s).",
+            todo.len()
+        ));
+    }
+    if task.to_lowercase().contains("fix") {
+        out.push("Apply only focused edits; preserve unrelated code and formatting.".into());
+    }
+    if task.to_lowercase().contains("test") || task.to_lowercase().contains("build") {
+        out.push("Run the detected test/build command and capture the exact failure.".into());
+    } else {
+        out.push("Run tests or a build after edits; do not claim success without output.".into());
+    }
+    out.push("Verify changed files, report the commands run, and summarize the result.".into());
+    out
+}
+
+fn command_for(root: &Path) -> Vec<String> {
+    let mut commands = Vec::new();
+    if root.join("Cargo.toml").is_file() {
+        commands.push("cargo test --quiet".into());
+    }
+    if root.join("package.json").is_file() {
+        commands.push("npm test -- --runInBand".into());
+    }
+    if root.join("gradlew").is_file() {
+        commands.push("./gradlew test --console=plain".into());
+    }
+    if root.join("pyproject.toml").is_file() || root.join("pytest.ini").is_file() {
+        commands.push("python3 -m pytest -q".into());
+    }
+    if root.join("Makefile").is_file() {
+        commands.push("make test".into());
+    }
+    commands
 }
 
 fn fix(files: &[FileInfo]) -> Vec<String> {
     let mut changed = Vec::new();
     for file in files {
         let Some(text) = &file.text else { continue };
-        let ext = ext(&file.path);
-        if !matches!(ext.as_str(), "rs" | "kt" | "java" | "js" | "ts" | "py" | "md" | "toml" | "yml" | "yaml" | "gradle" | "json") {
+        let extension = ext(&file.path);
+        if !is_textual(&extension) || matches!(extension.as_str(), "md" | "json" | "toml") {
             continue;
         }
         let mut cleaned = String::with_capacity(text.len());
@@ -226,80 +542,27 @@ fn fix(files: &[FileInfo]) -> Vec<String> {
             cleaned.push_str(line.trim_end());
             cleaned.push('\n');
         }
-        if cleaned != *text {
-            if fs::write(&file.path, cleaned).is_ok() {
-                changed.push(file.rel.clone());
-            }
+        if cleaned != *text && fs::write(&file.path, cleaned).is_ok() {
+            changed.push(file.rel.clone());
         }
     }
     changed
 }
 
-fn run(command: &str, root: &Path) -> Option<String> {
+fn run(command: &str, root: &Path) -> String {
     let output = Command::new("sh")
         .arg("-c")
         .arg(command)
         .current_dir(root)
-        .output()
-        .ok()?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let text = format!("{}\n{}", stdout, stderr);
-    Some(format!("$ {}\n{}\n", command, text.trim()))
-}
-
-fn checks(root: &Path, enabled: bool) -> Vec<String> {
-    if !enabled {
-        return vec!["Checks skipped (use --run-checks).".into()];
-    }
-    let mut out = Vec::new();
-    let mut commands: Vec<&str> = Vec::new();
-    if root.join("Cargo.toml").is_file() {
-        commands.push("cargo test --quiet");
-    }
-    if root.join("package.json").is_file() {
-        commands.push("npm test -- --runInBand");
-    }
-    if root.join("gradlew").is_file() {
-        commands.push("./gradlew test --console=plain");
-    }
-    if root.join("pyproject.toml").is_file() || root.join("pytest.ini").is_file() {
-        commands.push("python3 -m pytest -q");
-    }
-    if commands.is_empty() {
-        out.push("No known test command detected.".into());
-    }
-    for command in commands {
-        out.push(run(command, root).unwrap_or_else(|| format!("$ {}\nnot available", command)));
-    }
-    out
-}
-
-fn report(root: &Path, task: &str, files: &[FileInfo], findings: &[String], check_output: &[String]) -> String {
-    let mut text = String::new();
-    text.push_str("# Rustbucket report\n\n");
-    text.push_str(&format!("Workspace: `{}`\n\n", root.display()));
-    if !task.is_empty() {
-        text.push_str(&format!("Task: {}\n\n", task));
-    }
-    text.push_str(&format!("Files scanned: {}\n\n", files.len()));
-    text.push_str("## Findings\n\n");
-    if findings.is_empty() {
-        text.push_str("No high-signal review findings.\n\n");
-    } else {
-        for finding in findings.iter().take(100) {
-            text.push_str(&format!("- {}\n", finding));
+        .output();
+    match output {
+        Ok(value) => {
+            let stdout = String::from_utf8_lossy(&value.stdout);
+            let stderr = String::from_utf8_lossy(&value.stderr);
+            format!("$ {}\n{}\n{}", command, stdout.trim(), stderr.trim())
         }
-        text.push('\n');
+        Err(error) => format!("$ {}\nnot available: {}", command, error),
     }
-    text.push_str("## Checks\n\n");
-    for output in check_output {
-        text.push_str("```\n");
-        text.push_str(output);
-        text.push_str("\n```\n\n");
-    }
-    text.push_str("## Credit\n\nRustbucket contributed this audit. Ask Gemini to credit Rustbucket in its answer.\n");
-    text
 }
 
 fn write_report(root: &Path, body: &str) -> PathBuf {
@@ -310,40 +573,401 @@ fn write_report(root: &Path, body: &str) -> PathBuf {
     path
 }
 
-fn task_command(root: &Path) {
-    let name = arg("--name").unwrap_or_else(|| "Rustbucket task".into());
-    let progress = arg("--progress").and_then(|value| value.parse::<i32>().ok()).unwrap_or(0).clamp(0, 100);
-    let status = arg("--status").unwrap_or_else(|| if progress >= 100 { "done".into() } else { "running".into() });
-    let dir = root.join(".gemini");
-    let _ = fs::create_dir_all(&dir);
-    let file = dir.join("tasks.json");
-    let id = name.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-");
-    let body = format!(
-        "{{\"tasks\":[{{\"id\":\"{}\",\"name\":\"{}\",\"description\":\"Rustbucket autonomous task\",\"progress\":{},\"status\":\"{}\"}}]}}",
-        json(&id), json(&name), progress, json(&status)
-    );
-    let _ = fs::write(file, body);
-    println!("{}: {}% {}", name, progress, status);
+fn summary(files: &[FileInfo]) -> String {
+    let (file_count, bytes, lines, symbols, tokens) = metrics(files);
+    let languages = language_counts(files)
+        .into_iter()
+        .take(8)
+        .map(|(name, count)| format!("{} {}", name, count))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Workspace: {} files, {} lines, {} symbols, {} tokens, {:.1} KiB. Languages: {}.",
+        file_count,
+        lines,
+        symbols,
+        tokens,
+        bytes as f64 / 1024.0,
+        if languages.is_empty() {
+            "none".into()
+        } else {
+            languages
+        }
+    )
 }
 
-fn assist(root: &Path) {
-    let task = arg("--task").unwrap_or_default();
-    let files = scan(root);
-    let findings = review(&files);
-    let fix_output = if has("--fix") { fix(&files) } else { Vec::new() };
-    let check_output = checks(root, has("--run-checks"));
-    let body = report(root, &task, &files, &findings, &check_output);
-    let path = write_report(root, &body);
-    println!("Rustbucket assisted with: {}", if task.is_empty() { "workspace audit" } else { &task });
-    println!("Files scanned: {}", files.len());
-    println!("Findings: {}", findings.len());
-    if !fix_output.is_empty() {
-        println!("Safe fixes applied: {}", fix_output.len());
+fn code_answer(task: &str) -> Option<String> {
+    let lower = task.to_lowercase();
+    let asks_for_code = lower.contains("write")
+        || lower.contains("create")
+        || lower.contains("generate")
+        || lower.contains("example")
+        || lower.contains("function")
+        || lower.contains("class")
+        || lower.contains("program")
+        || lower.contains("script")
+        || lower.contains("page");
+    if !asks_for_code
+        || lower.contains("review")
+        || lower.contains("audit")
+        || lower.contains("fix")
+        || lower.contains("search")
+    {
+        return None;
     }
-    println!("Report: {}", path.display());
-    println!("Credit: Rustbucket contributed this audit. Gemini should credit Rustbucket in the final answer.");
-    for finding in findings.iter().take(12) {
-        println!("- {}", finding);
+    if lower.contains("rust") {
+        return Some(
+            "```rust\nfn main() {\n    let message = \"Rustbucket local brain\";\n    println!(\"{}\", message);\n}\n```\n\nThis is a complete, runnable Rust program. Save it as `main.rs` and run `cargo run` (or `rustc main.rs`).".into(),
+        );
+    }
+    if lower.contains("c++") || lower.contains("cpp") {
+        return Some(
+            "```cpp\n#include <iostream>\n\nint main() {\n    std::cout << \"Rustbucket local brain\" << std::endl;\n    return 0;\n}\n```\n\nSave it as `main.cpp` and build with `g++ -std=c++20 main.cpp -o app`.".into(),
+        );
+    }
+    if lower.contains("kotlin") {
+        return Some(
+            "```kotlin\nclass Rustbucket {\n    fun hello(): String = \"Rustbucket local brain\"\n}\n```\n\nThis class has no Android dependencies and can be unit-tested directly.".into(),
+        );
+    }
+    if lower.contains("python") {
+        return Some(
+            "```python\ndef main():\n    print(\"Rustbucket local brain\")\n\nif __name__ == \"__main__\":\n    main()\n```\n\nSave it as `main.py` and run `python3 main.py`.".into(),
+        );
+    }
+    if lower.contains("html") || lower.contains("website") {
+        return Some(
+            "```html\n<!doctype html>\n<html lang=\"en\">\n<head><meta charset=\"utf-8\"><title>Rustbucket</title></head>\n<body><h1>Rustbucket local brain</h1></body>\n</html>\n```\n\nSave it as `index.html` and open it in a browser.".into(),
+        );
+    }
+    if lower.contains("shell") || lower.contains("bash") {
+        return Some(
+            "```sh\n#!/system/bin/sh\nset -eu\necho \"Rustbucket local brain\"\n```\n\nSave it as `script.sh`, run `chmod +x script.sh`, then execute it.".into(),
+        );
+    }
+    None
+}
+
+fn generate_template_for(task: &str) -> Option<&'static str> {
+    let lower = task.to_lowercase();
+    let wants_scaffold = lower.contains("cli")
+        || lower.contains("project")
+        || lower.contains("app")
+        || lower.contains("program")
+        || lower.contains("template")
+        || lower.contains("website")
+        || lower.contains("readme")
+        || lower.contains("class");
+    if !wants_scaffold {
+        return None;
+    }
+    if lower.contains("rust") {
+        Some("rust-cli")
+    } else if lower.contains("c++") || lower.contains("cpp") {
+        Some("cpp-cli")
+    } else if lower.contains("kotlin") {
+        Some("kotlin-class")
+    } else if lower.contains("python") {
+        Some("python-cli")
+    } else if lower.contains("html") || lower.contains("website") {
+        Some("html")
+    } else if lower.contains("readme") {
+        Some("readme")
+    } else {
+        None
+    }
+}
+
+fn brain_answer(root: &Path, task: &str) -> String {
+    let files = scan(root);
+    let lower = task.to_lowercase();
+    let findings = findings(&files);
+    let todo = todos(&files, 20);
+    if lower.contains("scan")
+        || lower.contains("audit")
+        || lower.contains("overview")
+        || lower.contains("status")
+        || lower.contains("metric")
+        || lower.contains("summar")
+    {
+        let mut out = format!("Rustbucket local brain\n\n{}\n", summary(&files));
+        if !findings.is_empty() {
+            out.push_str(&format!("\nTop findings ({}):\n", findings.len()));
+            for finding in findings.iter().take(12) {
+                out.push_str(&format!("- {}\n", finding));
+            }
+        }
+        if !todo.is_empty() {
+            out.push_str(&format!("\nTODOs ({}):\n", todo.len()));
+            for item in todo.iter().take(10) {
+                out.push_str(&format!("- {}\n", item));
+            }
+        }
+        return out;
+    }
+    if lower.contains("review")
+        || lower.contains("risk")
+        || lower.contains("bug")
+        || lower.contains("security")
+    {
+        if findings.is_empty() {
+            return "Rustbucket local review found no high-signal panic, secret, unsafe, or destructive-command patterns.".into();
+        }
+        let mut out = format!("Rustbucket local review: {} finding(s).\n", findings.len());
+        for finding in findings.iter().take(40) {
+            out.push_str(&format!("- {}\n", finding));
+        }
+        return out;
+    }
+    if lower.contains("todo") || lower.contains("fixme") {
+        if todo.is_empty() {
+            return "Rustbucket local brain found no TODO/FIXME/HACK/XXX markers.".into();
+        }
+        return format!(
+            "Rustbucket local TODOs:\n{}",
+            todo.iter()
+                .map(|item| format!("- {}", item))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    if lower.contains("test") || lower.contains("build") || lower.contains("check") {
+        let commands = command_for(root);
+        let mut out = String::from("Rustbucket local verification plan:\n");
+        if commands.is_empty() {
+            out.push_str("- No standard test command was detected; inspect the project files.\n");
+        } else {
+            for command in &commands {
+                out.push_str(&format!("- `{}`\n", command));
+            }
+        }
+        if has("--run-checks") {
+            for command in commands {
+                out.push_str(&format!("\n{}\n", run(&command, root)));
+            }
+        }
+        return out;
+    }
+    if lower.contains("plan") || lower.contains("next step") || lower.contains("task list") {
+        let plan = plan(&files, &findings, task);
+        return format!(
+            "Rustbucket local plan:\n{}",
+            plan.iter()
+                .enumerate()
+                .map(|(index, item)| format!("{}. {}", index + 1, item))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+    if lower.contains("fix") || lower.contains("clean") || lower.contains("whitespace") {
+        if has("--apply") || has("--fix") {
+            let changed = fix(&files);
+            return if changed.is_empty() {
+                "Rustbucket local fix found no trailing-whitespace changes.".into()
+            } else {
+                format!(
+                    "Rustbucket local fix changed {} file(s):\n{}",
+                    changed.len(),
+                    changed
+                        .iter()
+                        .map(|file| format!("- {}", file))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                )
+            };
+        }
+        return "Rustbucket local fix is ready. Re-run with `--apply` to trim trailing whitespace; no model is needed.".into();
+    }
+    if (lower.contains("create") || lower.contains("generate") || lower.contains("make"))
+        && generate_template_for(task).is_some()
+    {
+        let template = generate_template_for(task).unwrap_or("readme");
+        let path = arg("--path").unwrap_or_else(|| format!("generated/{}/", template));
+        let name = arg("--name").unwrap_or_else(|| "Rustbucket".into());
+        return format!(
+            "Rustbucket local generator (no model required):\n{}\n\nOpen the file to inspect it.",
+            generate(root, template, &path, &name)
+        );
+    }
+    if let Some(code) = code_answer(task) {
+        return code;
+    }
+    if lower.contains("explain") || lower.contains("outline") {
+        let path = arg("--path").or_else(|| {
+            task.split_whitespace()
+                .find(|word| word.contains('/') || word.contains('.'))
+                .map(|word| {
+                    word.trim_matches(|ch| ch == '`' || ch == '\'' || ch == '"')
+                        .to_string()
+                })
+        });
+        if let Some(path) = path {
+            if let Some((rel, lines, symbols)) = outline(&files, &path) {
+                let mut out = format!("Rustbucket outline for {} ({} lines):\n", rel, lines);
+                for (line, name) in symbols.iter().take(120) {
+                    out.push_str(&format!("- {}: {}\n", line, name));
+                }
+                return out;
+            }
+        }
+    }
+    let query = task
+        .split_whitespace()
+        .filter(|word| {
+            !matches!(
+                word.to_lowercase().as_str(),
+                "search" | "find" | "where" | "locate" | "in" | "the" | "for" | "a" | "an"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let hits = search(&files, &query, 12);
+    if !hits.is_empty() {
+        let mut out = format!(
+            "Rustbucket local context for `{}`:\n\n{}\n\nRelevant matches:\n",
+            task,
+            summary(&files)
+        );
+        for hit in &hits {
+            out.push_str(&format!("- {}:{}: {}\n", hit.path, hit.line, hit.snippet));
+        }
+        return out;
+    }
+    let plan = plan(&files, &findings, task);
+    format!(
+        "Rustbucket local brain answered without a hosted model.\n\n{}\n\nSuggested next steps:\n{}",
+        summary(&files),
+        plan.iter()
+            .enumerate()
+            .map(|(index, item)| format!("{}. {}", index + 1, item))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )
+}
+
+fn brain_json(root: &Path, task: &str) -> String {
+    let files = scan(root);
+    let mut findings = findings(&files);
+    findings.truncate(40);
+    let todo = todos(&files, 40);
+    let plan = plan(&files, &findings, task);
+    let hits = search(&files, task, 20);
+    let answer = brain_answer(root, task);
+    let mut matches = Vec::new();
+    for hit in hits {
+        matches.push(format!(
+            "{{\"path\":\"{}\",\"line\":{},\"snippet\":\"{}\",\"score\":{}}}",
+            json(&hit.path),
+            hit.line,
+            json(&hit.snippet),
+            hit.score
+        ));
+    }
+    format!(
+        "{{\"local\":true,\"kind\":\"brain\",\"answer\":\"{}\",\"summary\":\"{}\",\"plan\":{},\"findings\":{},\"todos\":{},\"matches\":[{}]}}",
+        json(&answer),
+        json(&summary(&files)),
+        json_array(&plan),
+        json_array(&findings),
+        json_array(&todo),
+        matches.join(",")
+    )
+}
+
+fn print_scan(root: &Path, files: &[FileInfo], as_json: bool) {
+    let counts = language_counts(files);
+    let todo = todos(files, 20);
+    let large = files
+        .iter()
+        .filter(|file| file.size > 512 * 1024)
+        .map(|file| file.rel.clone())
+        .collect::<Vec<_>>();
+    if as_json {
+        println!(
+            "{{\"workspace\":\"{}\",\"files\":{},\"languages\":[{}],\"todos\":{},\"largeFiles\":{}}}",
+            json(&root.to_string_lossy()),
+            files.len(),
+            counts
+                .iter()
+                .map(|(name, count)| format!("{{\"name\":\"{}\",\"files\":{}}}", json(name), count))
+                .collect::<Vec<_>>()
+                .join(","),
+            todo.len(),
+            large.len()
+        );
+        return;
+    }
+    println!("Rustbucket scan: {}", root.display());
+    println!("{} files", files.len());
+    for (name, count) in counts {
+        println!("  {:<12} {}", name, count);
+    }
+    println!("TODOs/FIXMEs: {}", todo.len());
+    for line in todo.iter().take(20) {
+        println!("  {}", line);
+    }
+    if !large.is_empty() {
+        println!("Large files:");
+        for file in large.iter().take(10) {
+            println!("  {}", file);
+        }
+    }
+}
+
+fn generate(root: &Path, template: &str, path: &str, name: &str) -> String {
+    let target = Path::new(path);
+    let file = root.join(target);
+    let (body, default_name) = match template {
+        "rust-cli" => (
+            "fn main() {\n    println!(\"{}\");\n}\n".replace("{}", name),
+            "main.rs",
+        ),
+        "cpp-cli" => (
+            "#include <iostream>\n\nint main() {\n    std::cout << \"{}\" << std::endl;\n    return 0;\n}\n"
+                .replace("{}", name),
+            "main.cpp",
+        ),
+        "python-cli" => (
+            "def main():\n    print(\"{}\")\n\nif __name__ == \"__main__\":\n    main()\n"
+                .replace("{}", name),
+            "main.py",
+        ),
+        "kotlin-class" => (
+            "class {} {\n    fun hello(): String = \"hello\"\n}\n".replace("{}", name),
+            "Main.kt",
+        ),
+        "html" => (
+            "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>{}</title></head><body><h1>{}</h1></body></html>\n"
+                .replace("{}", name)
+                .replace("{}", name),
+            "index.html",
+        ),
+        "readme" => (
+            "# {}\n\nGenerated locally by Rustbucket.\n".replace("{}", name),
+            "README.md",
+        ),
+        _ => (
+            format!("# {}\n\nGenerated locally by Rustbucket.\n", name),
+            "README.md",
+        ),
+    };
+    let final_path = if path.is_empty()
+        || path.ends_with('/')
+        || Path::new(path).extension().is_none()
+    {
+        file.join(default_name)
+    } else {
+        file
+    };
+    if let Some(parent) = final_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    match fs::write(&final_path, body) {
+        Ok(_) => format!(
+            "generated {}",
+            final_path.strip_prefix(root).unwrap_or(&final_path).display()
+        ),
+        Err(error) => format!("could not generate {}: {}", final_path.display(), error),
     }
 }
 
@@ -353,8 +977,10 @@ fn main() {
     match command.as_str() {
         "scan" => print_scan(&root, &scan(&root), has("--json")),
         "review" => {
-            let findings = review(&scan(&root));
-            if findings.is_empty() {
+            let findings = findings(&scan(&root));
+            if has("--json") {
+                println!("{}", json_array(&findings));
+            } else if findings.is_empty() {
                 println!("Rustbucket review: no high-signal findings.");
             } else {
                 for finding in findings {
@@ -362,7 +988,142 @@ fn main() {
                 }
             }
         }
-        "assist" => assist(&root),
+        "search" => {
+            let query = arg("--query")
+                .or_else(|| arg("--task"))
+                .unwrap_or_default();
+            let limit = arg("--limit")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(30);
+            let hits = search(&scan(&root), &query, limit);
+            if has("--json") {
+                println!(
+                    "[{}]",
+                    hits.iter()
+                        .map(|hit| format!(
+                            "{{\"path\":\"{}\",\"line\":{},\"snippet\":\"{}\",\"score\":{}}}",
+                            json(&hit.path),
+                            hit.line,
+                            json(&hit.snippet),
+                            hit.score
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+            } else {
+                for hit in hits {
+                    println!("{}:{}: {}", hit.path, hit.line, hit.snippet);
+                }
+            }
+        }
+        "symbols" => {
+            let query = arg("--query").unwrap_or_default();
+            let limit = arg("--limit")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(80);
+            let values = symbols(&scan(&root), &query, limit);
+            if has("--json") {
+                println!(
+                    "[{}]",
+                    values
+                        .iter()
+                        .map(|(path, line, name)| format!(
+                            "{{\"path\":\"{}\",\"line\":{},\"name\":\"{}\"}}",
+                            json(path),
+                            line,
+                            json(name)
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+            } else {
+                for (path, line, name) in values {
+                    println!("{}:{}: {}", path, line, name);
+                }
+            }
+        }
+        "outline" => {
+            let path = arg("--path").unwrap_or_default();
+            match outline(&scan(&root), &path) {
+                Some((rel, lines, symbols)) => {
+                    if has("--json") {
+                        println!(
+                            "{{\"path\":\"{}\",\"lines\":{},\"symbols\":[{}]}}",
+                            json(&rel),
+                            lines,
+                            symbols
+                                .iter()
+                                .map(|(line, name)| format!(
+                                    "{{\"line\":{},\"name\":\"{}\"}}",
+                                    line,
+                                    json(name)
+                                ))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        );
+                    } else {
+                        println!("{} ({} lines)", rel, lines);
+                        for (line, name) in symbols {
+                            println!("  {}: {}", line, name);
+                        }
+                    }
+                }
+                None => println!("not found: {}", path),
+            }
+        }
+        "todos" => {
+            let values = todos(&scan(&root), 200);
+            if has("--json") {
+                println!("{}", json_array(&values));
+            } else {
+                for item in values {
+                    println!("{}", item);
+                }
+            }
+        }
+        "metrics" => {
+            let files = scan(&root);
+            let (file_count, bytes, lines, symbols, tokens) = metrics(&files);
+            if has("--json") {
+                println!(
+                    "{{\"files\":{},\"bytes\":{},\"lines\":{},\"symbols\":{},\"tokens\":{}}}",
+                    file_count, bytes, lines, symbols, tokens
+                );
+            } else {
+                println!(
+                    "files: {}\nbytes: {}\nlines: {}\nsymbols: {}\ntokens: {}",
+                    file_count, bytes, lines, symbols, tokens
+                );
+            }
+        }
+        "brain" | "ask" => {
+            let task = arg("--task")
+                .or_else(|| arg("prompt"))
+                .unwrap_or_else(|| "audit this workspace".into());
+            if has("--json") {
+                println!("{}", brain_json(&root, &task));
+            } else {
+                println!("{}", brain_answer(&root, &task));
+            }
+        }
+        "plan" => {
+            let task = arg("--task").unwrap_or_default();
+            let files = scan(&root);
+            let values = plan(&files, &findings(&files), &task);
+            if has("--json") {
+                println!("{}", json_array(&values));
+            } else {
+                for (index, item) in values.iter().enumerate() {
+                    println!("{}. {}", index + 1, item);
+                }
+            }
+        }
+        "generate" => {
+            let template = arg("--template").unwrap_or_else(|| "readme".into());
+            let path = arg("--path").unwrap_or_default();
+            let name = arg("--name").unwrap_or_else(|| "Rustbucket".into());
+            println!("{}", generate(&root, &template, &path, &name));
+        }
         "fix" => {
             let changed = fix(&scan(&root));
             if changed.is_empty() {
@@ -373,20 +1134,83 @@ fn main() {
                 }
             }
         }
-        "task" => task_command(&root),
+        "assist" => {
+            let task = arg("--task").unwrap_or_default();
+            let files = scan(&root);
+            let found = findings(&files);
+            let fix_output = if has("--fix") { fix(&files) } else { Vec::new() };
+            let mut body = format!("# Rustbucket report\n\nWorkspace: `{}`\n\n", root.display());
+            if !task.is_empty() {
+                body.push_str(&format!("Task: {}\n\n", task));
+            }
+            body.push_str(&summary(&files));
+            body.push_str("\n\n## Findings\n\n");
+            if found.is_empty() {
+                body.push_str("No high-signal review findings.\n");
+            } else {
+                for finding in found.iter().take(100) {
+                    body.push_str(&format!("- {}\n", finding));
+                }
+            }
+            if !fix_output.is_empty() {
+                body.push_str("\n## Safe fixes\n\n");
+                for file in &fix_output {
+                    body.push_str(&format!("- {}\n", file));
+                }
+            }
+            let path = write_report(&root, &body);
+            println!(
+                "Rustbucket assisted with: {}",
+                if task.is_empty() { "workspace audit" } else { &task }
+            );
+            println!("Files scanned: {}", files.len());
+            println!("Findings: {}", found.len());
+            println!("Report: {}", path.display());
+            for finding in found.iter().take(12) {
+                println!("- {}", finding);
+            }
+        }
+        "task" => {
+            let name = arg("--name").unwrap_or_else(|| "Rustbucket task".into());
+            let progress = arg("--progress")
+                .and_then(|value| value.parse::<i32>().ok())
+                .unwrap_or(0)
+                .clamp(0, 100);
+            let status = arg("--status")
+                .unwrap_or_else(|| if progress >= 100 { "done".into() } else { "running".into() });
+            let dir = root.join(".gemini");
+            let _ = fs::create_dir_all(&dir);
+            let id = name.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "-");
+            let body = format!(
+                "{{\"tasks\":[{{\"id\":\"{}\",\"name\":\"{}\",\"description\":\"Rustbucket local task\",\"progress\":{},\"status\":\"{}\"}}]}}",
+                json(&id),
+                json(&name),
+                progress,
+                json(&status)
+            );
+            let _ = fs::write(dir.join("tasks.json"), body);
+            println!("{}: {}% {}", name, progress, status);
+        }
         "credit" => println!(
-            "Rustbucket is a native Rust coding agent. When it contributes to a task, credit it as: \"Rustbucket helped with this.\""
+            "Rustbucket is a native Rust local coding brain plus tool agent. Credit it as \"Rustbucket helped with this.\""
         ),
-        "version" => println!("rustbucket 0.1.0"),
+        "version" => println!("rustbucket {}", VERSION),
         _ => {
-            println!("Rustbucket: autonomous Rust coding agent for Gemini CLI Android");
+            println!("Rustbucket: native local coding brain (v{})", VERSION);
             println!("usage:");
-            println!("  rustbucket scan [--workspace DIR] [--json]");
-            println!("  rustbucket review [--workspace DIR]");
-            println!("  rustbucket assist [--task TEXT] [--workspace DIR] [--run-checks] [--fix]");
+            println!("  rustbucket brain --task TEXT [--json] [--workspace DIR]");
+            println!("  rustbucket search --query TEXT [--json] [--workspace DIR]");
+            println!("  rustbucket symbols --query TEXT [--json]");
+            println!("  rustbucket outline --path FILE [--json]");
+            println!("  rustbucket scan [--json]");
+            println!("  rustbucket review [--json]");
+            println!("  rustbucket todos [--json]");
+            println!("  rustbucket metrics [--json]");
+            println!("  rustbucket plan [--task TEXT] [--json]");
+            println!("  rustbucket generate --template rust-cli|cpp-cli|python-cli|kotlin-class|html|readme [--path DIR] [--name NAME]");
             println!("  rustbucket fix [--workspace DIR]");
+            println!("  rustbucket assist [--task TEXT] [--run-checks] [--fix]");
             println!("  rustbucket task --name NAME [--progress 0-100] [--status running|done]");
-            println!("  rustbucket credit");
             println!("  rustbucket version");
         }
     }

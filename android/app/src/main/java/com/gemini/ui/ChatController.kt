@@ -184,7 +184,8 @@ class ChatController(
                     }
                     next = result.getOrNull()
                     val rate = rateLimitEvent
-                    if (rate != null && rate.retryable && attempts < 2) {
+                    val maxRateRetries = if (mode == "rustbucket") 0 else 2
+                    if (rate != null && rate.retryable && attempts < maxRateRetries) {
                         attempts++
                         withContext(Dispatchers.Main) {
                             turn.text = ""

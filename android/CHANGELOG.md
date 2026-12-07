@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.9.0 (2026-12-07)
+
+### Added
+
+- Rustbucket has a local Rust brain: `rustbucket brain`, `search`, `symbols`,
+  `outline`, `todos`, `metrics`, `plan`, `generate`, and `fix` work without a
+  hosted model. Local intents are answered before any API call.
+- Rustbucket has a native C++ helper: `rustbucket-cpp` provides fast indexing,
+  token search, symbol extraction, and line diffs. It ships for arm64-v8a,
+  armeabi-v7a, and x86_64 and adds four tools, bringing Rustbucket to 88 tools.
+- If the API key is missing, all models are rate-limited, or the network fails,
+  Rustbucket answers with the local brain instead of stopping with a quota
+  error.
+- Local code examples and project generation for Rust, C++, Kotlin, Python,
+  HTML, and README templates.
+
+### Fixed
+
+- Rustbucket no longer waits through a 30-second rate-limit retry in the app;
+  local fallback handles quota errors immediately.
+- Removed a duplicate `let ext` in the native Rust review path.
+- Removed misleading "ask Gemini" credit text from the native report.
+- Secret findings no longer report CI template placeholders or every mention of
+  `password`/`api_key` without an assignment.
+- Native scans skip generated, bundle, cache, and memory directories.
+
 ## 1.8.0 (2026-12-07)
 
 ### Added

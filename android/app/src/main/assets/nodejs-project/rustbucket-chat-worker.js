@@ -198,16 +198,18 @@ function runShell(command) {
   });
 }
 
-function runRustbucket(action) {
+function runRustbucket(action, extra = []) {
   const bin = path.join(
     String(data.tools || process.env.GEMINI_TOOLS_BIN || ''),
     'rustbucket-native',
   );
   if (!fs.existsSync(bin)) {
-    return `Rustbucket native tool is not installed at ${bin}. Use the file and shell tools instead.`;
+    return Promise.resolve(
+      `Rustbucket native tool is not installed at ${bin}. Use the file and shell tools instead.`,
+    );
   }
-  const args = [action, '--workspace', WORKSPACE];
-  if (action === 'scan') args.push('--json');
+  const args = [action, '--workspace', WORKSPACE, ...extra];
+  if (action === 'scan' && !args.includes('--json')) args.push('--json');
   const result = spawn(bin, args, {
     cwd: WORKSPACE,
     env: Object.assign({}, process.env, { GEMINI_WORKSPACE: WORKSPACE }),
@@ -234,6 +236,80 @@ function runRustbucket(action) {
       );
     });
   });
+}
+
+function runCpp(action, extra = []) {
+  const bin = path.join(
+    String(data.tools || process.env.GEMINI_TOOLS_BIN || ''),
+    'rustbucket-cpp',
+  );
+  if (!fs.existsSync(bin)) {
+    return Promise.resolve(`Rustbucket C++ helper is not installed at ${bin}.`);
+  }
+  const args = [action, '--workspace', WORKSPACE, ...extra];
+  const result = spawn(bin, args, {
+    cwd: WORKSPACE,
+    env: Object.assign({}, process.env, { GEMINI_WORKSPACE: WORKSPACE }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let error = '';
+  result.stdout.on('data', (chunk) => {
+    output = (output + String(chunk)).slice(0, 1024 * 1024);
+  });
+  result.stderr.on('data', (chunk) => {
+    error = (error + String(chunk)).slice(0, 64 * 1024);
+  });
+  return new Promise((resolve) => {
+    result.on('error', (err) =>
+      resolve(`Rustbucket C++ failed: ${err.message || err}`),
+    );
+    result.on('close', (code) => {
+      const text = `${output}${error}`.trim();
+      resolve(code === 0 ? text : `Rustbucket C++ exited ${code}.\n${text}`);
+    });
+  });
+}
+
+async function runNativeBrain(task, options = {}) {
+  const extra = ['--task', String(task || ''), '--json'];
+  if (options.runChecks) extra.push('--run-checks');
+  if (options.applyFix) extra.push('--apply');
+  const raw = await runRustbucket('brain', extra);
+  try {
+    const parsed = JSON.parse(String(raw || '').trim());
+    if (parsed && typeof parsed.answer === 'string') return parsed;
+  } catch {
+    /* native output was not JSON; return text below */
+  }
+  return {
+    local: true,
+    answer: String(raw || '').trim(),
+    plan: [],
+    findings: [],
+    matches: [],
+  };
+}
+
+function localIntent(task) {
+  const text = String(task || '')
+    .trim()
+    .toLowerCase();
+  if (!text) return false;
+  return (
+    /^(?:please\s+)?(?:scan|audit|review|status|overview|summar|metrics?|todo|fixme|plan|next steps?|task list|search|find|locate|where|explain|outline|show|list|tree|files?|fix whitespace|clean whitespace|local brain|offline|hello|hi|thanks)\b/.test(
+      text,
+    ) ||
+    /^(?:please\s+)?(?:run|execute)\s+(?:the\s+)?(?:tests?|build|checks?)\b/.test(
+      text,
+    ) ||
+    /\b(rate limit|offline|local brain|without (?:an? )?(?:api|model)|no api key)\b/.test(
+      text,
+    ) ||
+    /^(?:please\s+)?(?:create|generate|make|draw)\s+(?:an?\s+)?(?:image|picture|chart|video|animation)\b/.test(
+      text,
+    )
+  );
 }
 
 function updateTask(args) {
@@ -332,6 +408,41 @@ async function executeTool(name, args) {
       return truncate(await runRustbucket('review'));
     case 'rustbucket_fix':
       return truncate(await runRustbucket('fix'));
+    case 'rustbucket_cpp_index':
+      return truncate(await runCpp('index', ['--json']));
+    case 'rustbucket_cpp_search': {
+      const query = String(input.query || '').trim();
+      if (!query) throw new Error('query is required');
+      return truncate(
+        await runCpp('search', [
+          '--query',
+          query,
+          '--limit',
+          String(Math.max(1, Math.min(200, Number(input.limit) || 30))),
+          '--json',
+        ]),
+      );
+    }
+    case 'rustbucket_cpp_symbols': {
+      const query = String(input.query || '').trim();
+      return truncate(
+        await runCpp('symbols', [
+          '--query',
+          query,
+          '--limit',
+          String(Math.max(1, Math.min(500, Number(input.limit) || 80))),
+          '--json',
+        ]),
+      );
+    }
+    case 'rustbucket_cpp_diff': {
+      const a = String(input.a || input.from || '').trim();
+      const b = String(input.b || input.to || '').trim();
+      if (!a || !b) throw new Error('a and b are required');
+      return truncate(
+        await runCpp('diff', ['--a', inside(a), '--b', inside(b)]),
+      );
+    }
     case 'update_task':
       return updateTask(input);
     default:
@@ -428,6 +539,48 @@ const BASE_TOOLS = [
     parameters: { type: 'OBJECT', properties: {} },
   },
   {
+    name: 'rustbucket_cpp_index',
+    description:
+      'Run the native C++ helper index for fast file/language metrics.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'rustbucket_cpp_search',
+    description:
+      'Run the native C++ token search over the workspace. Fast fallback when the JS index is cold.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING' },
+        limit: { type: 'NUMBER' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'rustbucket_cpp_symbols',
+    description: 'Run the native C++ symbol scan.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        query: { type: 'STRING' },
+        limit: { type: 'NUMBER' },
+      },
+    },
+  },
+  {
+    name: 'rustbucket_cpp_diff',
+    description: 'Run the native C++ line diff between two workspace files.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        a: { type: 'STRING' },
+        b: { type: 'STRING' },
+      },
+      required: ['a', 'b'],
+    },
+  },
+  {
     name: 'update_task',
     description: 'Update the live task card shown by the Android UI.',
     parameters: {
@@ -452,6 +605,7 @@ const SYSTEM = [
   'Use list_files, read_file, search_text, and rustbucket_symbols to understand code; write_file, search_replace, and the edit tools to change it; run_tests/run_build for verification.',
   'Use web_search and web_fetch for research. Use csharp_project/unity_script/godot_project/monogame_project for 2D or 3D work.',
   'Rustbucket Search is your fast code index: rustbucket_search, search_text, search_symbols, rustbucket_outline, and rustbucket_metrics.',
+  'Use rustbucket_cpp_index, rustbucket_cpp_search, rustbucket_cpp_symbols, and rustbucket_cpp_diff for the native C++ hot path. The local Rust brain can scan, review, plan, search, and generate without a hosted model.',
   'Write complete files, not fragments. For long files, write the first complete chunk with write_file and append the remaining complete chunks with append_file. Never leave placeholders or truncated code.',
   'Create real media with create_image, create_chart, and create_video. Call show_file for every generated file, image, chart, or video the user should see.',
   'Continue working through as many tool calls as the task needs. Do not stop early or invent a tool-call limit; finish the task, verify it, then answer.',
@@ -593,7 +747,7 @@ function friendlyError(error) {
       message,
     )
   ) {
-    return `Rustbucket could not get a model response after trying ${MODEL_CHAIN.join(', ')}. The API key has no available quota, or every model is busy. Choose another model in the model menu or add a paid API key in Settings → API key.`;
+    return `Rustbucket tried ${MODEL_CHAIN.join(', ')} and the hosted models were rate-limited or unavailable. The local Rust brain also could not finish this request. Try a scan, review, search, or plan locally, or add a paid API key in Settings → API key.`;
   }
   return message;
 }
@@ -626,9 +780,131 @@ async function emitText(text) {
   }
 }
 
+function wantsChecks(task) {
+  return /^(?:please\s+)?(?:run|execute)\s+(?:the\s+)?(?:tests?|build|checks?)\b/i.test(
+    String(task || '').trim(),
+  );
+}
+function wantsApplyFix(task) {
+  return /^(?:please\s+)?(?:fix|clean)\s+whitespace\b/i.test(
+    String(task || '').trim(),
+  );
+}
+
+function localMediaRequest(task) {
+  const lower = String(task || '').toLowerCase();
+  const kind = /\bvideo\b|\banimation\b/.test(lower)
+    ? 'create_video'
+    : /\bchart\b|\bgraph\b/.test(lower)
+      ? 'create_chart'
+      : /\bimage\b|\bpicture\b|\bdraw\b/.test(lower)
+        ? 'create_image'
+        : null;
+  if (!kind) return null;
+  const extension =
+    kind === 'create_video' ? 'mp4' : kind === 'create_chart' ? 'png' : 'png';
+  const pathMatch = String(task).match(
+    /(?:to|at|path|file)\s+[`'"]?([^\s`'"]+\.(?:png|jpe?g|gif|webp|svg|mp4|webm|avi))[`'"]?/i,
+  );
+  const pathValue =
+    (pathMatch && pathMatch[1]) || `generated/rustbucket-local.${extension}`;
+  const args = {
+    path: pathValue,
+    prompt: String(task || '').slice(0, 240),
+    text:
+      String(task || '')
+        .replace(/^.*?(?:image|picture|chart|video|animation)\s*/i, '')
+        .slice(0, 80) || 'RUSTBUCKET',
+    width: kind === 'create_video' ? 320 : 768,
+    height: kind === 'create_video' ? 180 : 768,
+  };
+  if (kind === 'create_chart') {
+    const values = (String(task).match(/-?\d+(?:\.\d+)?/g) || [])
+      .map(Number)
+      .filter((value) => Number.isFinite(value))
+      .slice(0, 12);
+    args.values = values.length ? values : [3, 7, 5, 9, 4, 8];
+  }
+  return { name: kind, args };
+}
+
+async function localAnswer(task, reason = '') {
+  const media = localMediaRequest(task);
+  if (media) {
+    const start = pendingArtifacts.length;
+    let output;
+    try {
+      output = await mediaToolkit.execute(media.name, media.args);
+    } catch (error) {
+      output = `local media error: ${error && error.message ? error.message : error}`;
+    }
+    const artifacts = pendingArtifacts.slice(start);
+    post({ type: 'tool_result', output, artifacts });
+    await emitText(output);
+    post({
+      type: 'notice',
+      message: 'Created locally by Rustbucket; no model quota used.',
+    });
+    post({ type: 'result', status: 'success' });
+    return;
+  }
+  const local = await runNativeBrain(task, {
+    runChecks: wantsChecks(task),
+    applyFix: wantsApplyFix(task),
+  });
+  let answer = String((local && local.answer) || '').trim();
+  if (!answer) {
+    answer =
+      'Rustbucket local brain could not read the workspace. Check that the workspace is accessible and try a scan or search.';
+  }
+  if (reason) answer = `Rustbucket local brain (${reason})\n\n${answer}`;
+  const generated = answer.match(/(?:^|\n)generated\s+([^\s`]+)/i);
+  if (generated) {
+    try {
+      const record = recordArtifact(inside(generated[1]));
+      if (record) {
+        post({
+          type: 'tool_result',
+          output: `generated ${record.path}`,
+          artifacts: [record],
+        });
+      }
+    } catch {
+      /* generated file is best-effort */
+    }
+  }
+  await emitText(answer);
+  post({
+    type: 'notice',
+    message: 'Answered by Rustbucket local brain; no model quota used.',
+  });
+  post({ type: 'result', status: 'success' });
+}
+
+function localFallbackWorthy(error) {
+  const status = Number(error && error.status) || 0;
+  const message = String((error && error.message) || error || '');
+  return (
+    status >= 400 ||
+    /model|quota|rate|429|503|timed out|network|socket|ECONN|API key|high demand|overloaded|unavailable|blocked|safety|deadline|45 minutes/i.test(
+      message,
+    )
+  );
+}
+
 async function main() {
+  const promptText = String(data.prompt || '').trim();
+  const localOnly =
+    data.localOnly === true || process.env.RUSTBUCKET_LOCAL_ONLY === '1';
+  if (localOnly || localIntent(promptText)) {
+    await localAnswer(
+      promptText,
+      localOnly ? 'local-only mode' : 'local intent detected',
+    );
+    return;
+  }
   if (!API_KEY) {
-    fail('Rustbucket needs a model API key. Add one in Settings → API key.');
+    await localAnswer(promptText, 'no API key configured');
     return;
   }
   const contents = [];
@@ -664,85 +940,97 @@ async function main() {
   let finalText = '';
   let modelIndex = 0;
   const deadline = Date.now() + MAX_RUNTIME_MS;
-  for (let step = 0; ; step++) {
-    if (Date.now() > deadline) {
-      throw new Error(
-        'Rustbucket stopped after 45 minutes. Ask it to continue from the current workspace state.',
-      );
-    }
-    let response;
-    let lastError;
-    for (let attempt = modelIndex; attempt < MODEL_CHAIN.length; attempt++) {
-      try {
-        response = await requestModel(contents, MODEL_CHAIN[attempt], system);
-        modelIndex = attempt;
-        break;
-      } catch (error) {
-        lastError = error;
-        if (!isFallbackError(error) || attempt === MODEL_CHAIN.length - 1)
-          throw error;
-        note(
-          `[rustbucket] ${MODEL_CHAIN[attempt]} unavailable: ${error.message}`,
+  try {
+    for (let step = 0; ; step++) {
+      if (Date.now() > deadline) {
+        throw new Error(
+          'Rustbucket stopped after 45 minutes. Ask it to continue from the current workspace state.',
         );
+      }
+      let response;
+      let lastError;
+      for (let attempt = modelIndex; attempt < MODEL_CHAIN.length; attempt++) {
+        try {
+          response = await requestModel(contents, MODEL_CHAIN[attempt], system);
+          modelIndex = attempt;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (!isFallbackError(error) || attempt === MODEL_CHAIN.length - 1)
+            throw error;
+          note(
+            `[rustbucket] ${MODEL_CHAIN[attempt]} unavailable: ${error.message}`,
+          );
+          post({
+            type: 'notice',
+            message: `Rustbucket switched to ${MODEL_CHAIN[attempt + 1]} because ${MODEL_CHAIN[attempt]} was unavailable.`,
+          });
+        }
+      }
+      if (!response)
+        throw lastError || new Error('Rustbucket could not reach a model.');
+      const blocked =
+        response.promptFeedback && response.promptFeedback.blockReason;
+      if (blocked) throw new Error(`Rustbucket request blocked: ${blocked}`);
+      const candidate = response.candidates && response.candidates[0];
+      if (!candidate)
+        throw new Error('Rustbucket model returned no candidates.');
+      const parts = (candidate.content && candidate.content.parts) || [];
+      const calls = parts.filter((part) => part && part.functionCall);
+      const text = parts
+        .filter((part) => part && typeof part.text === 'string')
+        .map((part) => part.text)
+        .join('\n')
+        .trim();
+      if (!calls.length) {
+        finalText =
+          text || finalText || 'Rustbucket finished without a written summary.';
+        break;
+      }
+      contents.push({ role: 'model', parts });
+      if (text) {
+        finalText = text;
+        await emitText(text.endsWith('\n') ? text : `${text}\n`);
+      }
+      const responses = [];
+      for (const part of calls) {
+        const call = part.functionCall;
+        const name = String(call.name || 'tool');
+        const args =
+          call.args && typeof call.args === 'object' ? call.args : {};
+        post({ type: 'tool_use', tool_name: name, parameters: args });
+        const artifactStart = pendingArtifacts.length;
+        let output;
+        try {
+          output = truncate(await executeTool(name, args));
+        } catch (error) {
+          output = `error: ${error && error.message ? error.message : error}`;
+        }
         post({
-          type: 'notice',
-          message: `Rustbucket switched to ${MODEL_CHAIN[attempt + 1]} because ${MODEL_CHAIN[attempt]} was unavailable.`,
+          type: 'tool_result',
+          output,
+          artifacts: pendingArtifacts.slice(artifactStart),
+        });
+        responses.push({
+          functionResponse: { name, response: { result: output } },
         });
       }
+      contents.push({ role: 'user', parts: responses });
     }
-    if (!response)
-      throw lastError || new Error('Rustbucket could not reach a model.');
-    const blocked =
-      response.promptFeedback && response.promptFeedback.blockReason;
-    if (blocked) throw new Error(`Rustbucket request blocked: ${blocked}`);
-    const candidate = response.candidates && response.candidates[0];
-    if (!candidate) throw new Error('Rustbucket model returned no candidates.');
-    const parts = (candidate.content && candidate.content.parts) || [];
-    const calls = parts.filter((part) => part && part.functionCall);
-    const text = parts
-      .filter((part) => part && typeof part.text === 'string')
-      .map((part) => part.text)
-      .join('\n')
-      .trim();
-    if (!calls.length) {
-      finalText =
-        text || finalText || 'Rustbucket finished without a written summary.';
-      break;
+    if (!finalText)
+      finalText = 'Rustbucket finished without a final written summary.';
+    await emitText(finalText);
+    post({ type: 'result', status: 'success' });
+  } catch (error) {
+    if (localFallbackWorthy(error)) {
+      note(
+        `[rustbucket] model path failed: ${error && error.message ? error.message : error}`,
+      );
+      await localAnswer(promptText, 'model unavailable; local fallback');
+      return;
     }
-    contents.push({ role: 'model', parts });
-    if (text) {
-      finalText = text;
-      await emitText(text.endsWith('\n') ? text : `${text}\n`);
-    }
-    const responses = [];
-    for (const part of calls) {
-      const call = part.functionCall;
-      const name = String(call.name || 'tool');
-      const args = call.args && typeof call.args === 'object' ? call.args : {};
-      post({ type: 'tool_use', tool_name: name, parameters: args });
-      const artifactStart = pendingArtifacts.length;
-      let output;
-      try {
-        output = truncate(await executeTool(name, args));
-      } catch (error) {
-        output = `error: ${error && error.message ? error.message : error}`;
-      }
-      post({
-        type: 'tool_result',
-        output,
-        artifacts: pendingArtifacts.slice(artifactStart),
-      });
-      responses.push({
-        functionResponse: { name, response: { result: output } },
-      });
-    }
-    contents.push({ role: 'user', parts: responses });
+    throw error;
   }
-  if (!finalText)
-    finalText =
-      'Rustbucket reached the tool-call limit without a final answer.';
-  await emitText(finalText);
-  post({ type: 'result', status: 'success' });
 }
 
 process.env.GEMINI_WORKSPACE = WORKSPACE;

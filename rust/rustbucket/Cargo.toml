@@ -1,8 +1,8 @@
 [package]
 name = "rustbucket"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Rustbucket: autonomous Rust coding agent for Gemini CLI Android"
+description = "Rustbucket: local Rust coding brain for Gemini CLI Android"
 license = "MIT"
 
 [[bin]]

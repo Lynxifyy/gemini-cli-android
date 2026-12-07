@@ -100,7 +100,7 @@ object ToolEnvironment {
         val bin = binDir(context)
         val names = listOf(
             "sh", "busybox", "unzip", "tar", "gzip", "grep", "sed", "awk", "find",
-            "make", "node", "geminix", "rustterm", "rustbucket", "logcat", "dumpsys", "pm", "am", "getprop",
+            "make", "node", "geminix", "rustterm", "rustbucket", "rustbucket-cpp", "logcat", "dumpsys", "pm", "am", "getprop",
             "diagnose_code", "codecheck", "ast_query", "incremental_verify",
             "auto_bisect", "fuzz_harness", "term_mux", "render_ui_snapshot",
             "inspect_layout_hierarchy", "gen_asset_pipeline",
@@ -119,7 +119,8 @@ object ToolEnvironment {
     private fun installAssets(context: Context, abi: String, bin: File, lib: File) {
         val marker = File(bin, ".tools-${BuildConfig.VERSION_CODE}")
         if (marker.isFile && File(bin, "busybox").isFile && File(bin, "make").isFile &&
-            File(bin, "rustterm").isFile && File(bin, "rustbucket-native").isFile
+            File(bin, "rustterm").isFile && File(bin, "rustbucket-native").isFile &&
+            File(bin, "rustbucket-cpp").isFile
         ) {
             return
         }
@@ -128,6 +129,7 @@ object ToolEnvironment {
         copyAsset(context, "$assetDir/make", File(bin, "make"))
         copyAsset(context, "$assetDir/rustterm", File(bin, "rustterm"))
         copyAsset(context, "$assetDir/rustbucket", File(bin, "rustbucket-native"))
+        copyAsset(context, "$assetDir/rustbucket-cpp", File(bin, "rustbucket-cpp"))
         copyAsset(context, "$assetDir/libbusybox.so", File(lib, "libbusybox.so.1.38.0"))
         copyAsset(context, "$assetDir/libandroid-selinux.so", File(lib, "libandroid-selinux.so"))
         copyAsset(context, "$assetDir/libpcre2-8.so", File(lib, "libpcre2-8.so"))
@@ -135,6 +137,7 @@ object ToolEnvironment {
         File(bin, "make").setExecutable(true, false)
         File(bin, "rustterm").setExecutable(true, false)
         File(bin, "rustbucket-native").setExecutable(true, false)
+        File(bin, "rustbucket-cpp").setExecutable(true, false)
         try {
             marker.writeText("ok")
         } catch (error: IOException) {

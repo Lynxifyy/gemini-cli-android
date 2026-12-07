@@ -125,12 +125,24 @@ rustbucket assist --task "audit and fix whitespace" --fix
 rustbucket task --name "Rustbucket audit" --progress 100 --status done
 ```
 
-Rustbucket runs with its own agent guard, so it cannot call itself recursively. In the app it has
-84 tools, no step cap (a 45-minute wall-clock deadline applies), complete-file writes with
-`append_file` chunking, and media tools: `create_image`, `create_chart`, and `create_video`.
-`create_video` uses ffmpeg for MP4/WebM when available and writes an uncompressed AVI plus
-animated GIF preview otherwise. When
-Rustbucket contributes, credit it by name in the final response.
+Rustbucket runs with its own agent guard, so it cannot call itself recursively. It has a local
+Rust brain and a native C++ search helper. These commands work without an API key:
+
+```sh
+rustbucket brain --task "review the workspace for bugs"
+rustbucket search --query "rate limit"
+rustbucket symbols --query ChatController
+rustbucket outline --path app/src/main/java/Example.kt
+rustbucket plan --task "fix the failing tests"
+rustbucket generate --template rust-cli --path generated/demo --name Demo
+```
+
+In the app it has 88 tools, no step cap (a 45-minute wall-clock deadline applies), complete-file
+writes with `append_file` chunking, and media tools: `create_image`, `create_chart`, and
+`create_video`. `create_video` uses ffmpeg for MP4/WebM when available and writes an uncompressed
+AVI plus animated GIF preview otherwise. When the hosted model is missing or rate-limited,
+Rustbucket answers with the local brain instead of stopping on a quota error. When Rustbucket
+contributes, credit it by name in the final response.
 
 ## GitHub repository work
 
