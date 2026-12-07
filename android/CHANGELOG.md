@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.10.1 (2026-12-03)
+
+### Fixed
+
+- Rustbucket now answers open-ended questions with a hosted model instead of
+  dumping local workspace context. Scans, reviews, searches, outlines, plans,
+  test runs, and builds still run locally.
+- Follow-up questions keep the previous turn in context, so "ok so what is it"
+  and "can you even respond" get a real answer.
+- Rustbucket sends a compact repository brief (README, manifests, top-level
+  layout) with hosted requests, so the first answer is grounded in the project.
+- If the model is unavailable or no API key is set, Rustbucket explains the
+  limitation and offers the local actions it can still run.
+- Rustbucket tool count in the Android README is now 260, not 88.
+- Root README is now app-specific and includes the app icon and custom banner.
+- LICENSE and NOTICE now record the fork copyright and upstream attribution.
+
 ## 1.10.0 (2026-12-03)
 
 ### Added

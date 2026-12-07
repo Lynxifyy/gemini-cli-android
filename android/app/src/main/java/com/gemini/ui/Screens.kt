@@ -977,7 +977,7 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
     Page("Rustbucket", back) {
         val p = LocalPal.current
         Text(
-            "Rustbucket is the on-device agent. It uses the local Rust + C++ brain first and only asks a hosted model when a task needs one.",
+            "Rustbucket runs scans, reviews, searches and edits on-device. Open-ended questions use a hosted model, with local fallback if it is unavailable.",
             color = p.sub,
             fontSize = 13.sp,
         )
@@ -985,7 +985,7 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
         ToggleRow(
             Icons.Outlined.OfflineBolt,
             "Local-first answers",
-            "Answer questions, reviews and bug hunts without a hosted model",
+            "Run scans, reviews, searches and plans without a hosted model",
             localFirst,
         ) {
             localFirst = it

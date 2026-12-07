@@ -296,29 +296,90 @@ function localIntent(task) {
     .trim()
     .toLowerCase();
   if (!text) return false;
-  const needsHosted =
-    /\b(implement|refactor|rewrite|edit|patch|commit|push|pull request|run (?:the )?(?:tests?|build)|create (?:a |an |the )?|build (?:a |an |the )|make (?:a |an |the )|add (?:a )?(?:feature|tool|screen)|scene|3d|2d|unity|godot)\b/.test(
+  const explicitLocal =
+    /\b(local brain|offline|without (?:an? )?(?:api|model)|no api key|local-only|do not use (?:the )?model)\b/.test(
       text,
     );
-  if (data.localFirst !== false && !needsHosted) return true;
-  return (
-    /^(?:please\s+)?(?:scan|audit|review|status|overview|summar|metrics?|todo|fixme|plan|next steps?|task list|search|find|locate|where|explain|outline|show|list|tree|files?|fix whitespace|clean whitespace|local brain|offline|hello|hi|thanks)\b/.test(
-      text,
-    ) ||
-    /^(?:please\s+)?(?:run|execute)\s+(?:the\s+)?(?:tests?|build|checks?)\b/.test(
-      text,
-    ) ||
-    /\b(rate limit|offline|local brain|without (?:an? )?(?:api|model)|no api key)\b/.test(
-      text,
-    ) ||
-    /\b(discord|github|google sign|sign in|verification|access_denied|subagents?|deep reasoning|static analysis|wouldn'?t work|would not work|100% accuracy)\b/.test(
-      text,
-    ) ||
-    /^(?:what|how|why|when|where|who|can|does|is|are|should|do)\b/.test(text) ||
-    /^(?:please\s+)?(?:create|generate|make|draw)\s+(?:an?\s+)?(?:image|picture|chart|video|animation)\b/.test(
+  if (explicitLocal) return true;
+  if (data.localFirst === false) return false;
+  if (
+    /^(?:please\s+)?(?:run\s+)?(?:a\s+)?(?:quick\s+)?(?:scan|audit|review|status|overview|metrics?|stats|todos?|fixme|outline|symbols?|plan|task list|next steps?|fix whitespace|clean whitespace|search|find|locate|grep)\b/.test(
       text,
     )
+  ) {
+    return true;
+  }
+  if (
+    /^(?:please\s+)?(?:run|execute)\s+(?:the\s+)?(?:tests?|build|checks?)\b/.test(
+      text,
+    )
+  ) {
+    return true;
+  }
+  return /^(?:please\s+)?(?:create|generate|make|draw)\s+(?:an?\s+)?(?:image|picture|chart|video|animation)\b/.test(
+    text,
   );
+}
+
+function buildRepoBrief() {
+  const parts = [];
+  const candidates = [
+    'README.md',
+    'README',
+    'android/README.md',
+    'package.json',
+    'settings.gradle',
+    'settings.gradle.kts',
+    'build.gradle',
+    'build.gradle.kts',
+    'Cargo.toml',
+    'pyproject.toml',
+  ];
+  for (const name of candidates) {
+    const file = path.join(WORKSPACE, name);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
+    const stat = fs.statSync(file);
+    if (stat.size > 256 * 1024) continue;
+    const text = fs.readFileSync(file, 'utf8').trim();
+    if (!text) continue;
+    parts.push(
+      `--- ${name} ---\n${text.slice(0, name.startsWith('README') ? 12000 : 4000)}`,
+    );
+  }
+  try {
+    const top = fs
+      .readdirSync(WORKSPACE, { withFileTypes: true })
+      .filter(
+        (entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules',
+      )
+      .slice(0, 40)
+      .map((entry) => `${entry.name}${entry.isDirectory() ? '/' : ''}`)
+      .join(', ');
+    if (top) parts.push(`--- top level ---\n${top}`);
+  } catch {
+    /* workspace may be empty */
+  }
+  return parts.join('\n\n').slice(0, 24000);
+}
+
+function conversationalFallback(task, reason) {
+  const text = String(task || '').trim();
+  const lower = text.toLowerCase();
+  const brief = buildRepoBrief();
+  const askAboutRepo =
+    /\b(repo|repository|project|workspace|codebase|this app|what is it|what does it do)\b/.test(
+      lower,
+    ) || /\b(tell me|explain|describe|summar)\b/.test(lower);
+  let answer = `I could not reach a hosted model (${reason || 'model unavailable'}). I am still running locally, so I can inspect files, search code, scan, review, plan, and run tools without quota.`;
+  if (askAboutRepo && brief) {
+    answer += `\n\nHere is the local repository brief:\n\n${brief}`;
+    answer +=
+      '\n\nAsk me to scan, review, search, or outline a file and I can do that entirely on-device.';
+  } else {
+    answer +=
+      '\n\nOpen-ended conversation needs a hosted model. Add a Gemini API key in Settings, or ask for a local scan, review, search, outline, or plan.';
+  }
+  return answer;
 }
 
 function updateTask(args) {
@@ -874,7 +935,47 @@ function localMediaRequest(task) {
   return { name: kind, args };
 }
 
+function localCommandRequest(task) {
+  const match = String(task || '')
+    .trim()
+    .match(
+      /^(?:please\s+)?(?:run|execute)\s+(?:the\s+)?(tests?|build|checks?)\b/i,
+    );
+  if (!match) return null;
+  const word = match[1].toLowerCase();
+  return word === 'build' ? 'run_build' : 'run_tests';
+}
+
 async function localAnswer(task, reason = '') {
+  const command = localCommandRequest(task);
+  if (command) {
+    let output;
+    try {
+      output = await executeTool(command, {});
+    } catch (error) {
+      output = `local command failed: ${error && error.message ? error.message : error}`;
+    }
+    await emitText(output);
+    post({
+      type: 'notice',
+      message: 'Ran locally by Rustbucket; no model quota used.',
+    });
+    post({ type: 'result', status: 'success' });
+    return;
+  }
+  const fallbackMode = /no api key|model unavailable/i.test(
+    String(reason || ''),
+  );
+  if (fallbackMode && !localIntent(task)) {
+    const answer = conversationalFallback(task, reason);
+    await emitText(answer);
+    post({
+      type: 'notice',
+      message: 'Answered locally; no hosted model was available.',
+    });
+    post({ type: 'result', status: 'success' });
+    return;
+  }
   const media = localMediaRequest(task);
   if (media) {
     const start = pendingArtifacts.length;
@@ -991,9 +1092,13 @@ async function main() {
     /\b(2d|3d|game|unity|godot|monogame|shader|sprite|mesh|gltf)\b/i.test(
       String(data.prompt || ''),
     );
+  const repoBrief = buildRepoBrief();
+  const contextInstruction = repoBrief
+    ? `\n\nLocal workspace brief (already read from disk; use it, do not merely repeat it):\n${repoBrief}`
+    : '';
   const system = gameRequest
-    ? `${SYSTEM} This request is 2D or 3D work: use the C# tools (csharp_project, unity_script, godot_project, monogame_project, shader_file) instead of inventing another stack.`
-    : SYSTEM;
+    ? `${SYSTEM} This request is 2D or 3D work: use the C# tools (csharp_project, unity_script, godot_project, monogame_project, shader_file) instead of inventing another stack.${contextInstruction}`
+    : `${SYSTEM}${contextInstruction}`;
   let finalText = '';
   let modelIndex = 0;
   const deadline = Date.now() + MAX_RUNTIME_MS;

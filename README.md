@@ -1,381 +1,264 @@
-# Gemini CLI
-
-[![Gemini CLI CI](https://github.com/google-gemini/gemini-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/google-gemini/gemini-cli/actions/workflows/ci.yml)
-[![Gemini CLI E2E (Chained)](https://github.com/google-gemini/gemini-cli/actions/workflows/chained_e2e.yml/badge.svg)](https://github.com/google-gemini/gemini-cli/actions/workflows/chained_e2e.yml)
-[![Version](https://img.shields.io/npm/v/@google/gemini-cli)](https://www.npmjs.com/package/@google/gemini-cli)
-[![License](https://img.shields.io/github/license/google-gemini/gemini-cli)](https://github.com/google-gemini/gemini-cli/blob/main/LICENSE)
-[![View Code Wiki](https://assets.codewiki.google/readme-badge/static.svg)](https://codewiki.google/github.com/google-gemini/gemini-cli?utm_source=badge&utm_medium=github&utm_campaign=github.com/google-gemini/gemini-cli)
-
-<!-- prettier-ignore -->
-> [!IMPORTANT]
-> **Read before installing — Gemini CLI status & tool guide**
->
-> - **Enterprise Code Assist only:** Designed for **Gemini Code Assist Standard / Enterprise** licenses and **Code Assist for GitHub** on Google Cloud (your access remains unchanged).
-> - **No free tier or Google AI plans:** Free individual access and **Google AI Pro / Ultra** (Google One) moved to [Antigravity CLI](https://antigravity.google/product/antigravity-cli) on June 18, 2026 ([transition post](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)).
-> - **Not optimized for Gemini 4+:** Not tuned for the **Gemini 4** series (for example, [Gemini 4 Argon](https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-argon/)) or future releases in this or later generations.
-> - **Not for model benchmarks:** Don't use Gemini CLI to benchmark Gemini models—its harness isn't tuned for Gemini 4+ and produces unrepresentative scores.
->
-> **Which Google CLI do you need?**
->
-> | Tool | Best for | Links |
-> | :--- | :--- | :--- |
-> | **[Antigravity CLI](https://antigravity.google/product/antigravity-cli)** (`agy`) | Interactive multi-agent coding terminal. Use for **Gemini 4 Argon**+, free / **Google AI Pro & Ultra** accounts, or Google Cloud. | [Download](https://antigravity.google/download) · [Migrate](https://antigravity.google/docs/cli/gcli-migration) · [Argon post](https://antigravity.google/blog/gemini-4-argon-in-google-antigravity) |
-> | **[Gemini API CLI](https://github.com/google-gemini/gemini-api-cli)** (`gemini-api`) | Stateless API CLI *(not a coding harness)*. Gives agents (`agy`, Claude Code, Codex), scripts, and CI direct commands for Gemini models, media gen, file analysis, and managed agents. | [GitHub](https://github.com/google-gemini/gemini-api-cli) · [Releases](https://github.com/google-gemini/gemini-api-cli/releases) · [API docs](https://ai.google.dev/gemini-api/docs) |
-> | **Gemini CLI** (`gemini`, *this repo*) | Organizations with **Gemini Code Assist Standard / Enterprise** or **Code Assist for GitHub** on Google Cloud *(plus legacy paid API / Vertex keys)*. | [Docs](https://geminicli.com/docs/) |
-
-Gemini CLI (`gemini`) is an open-source terminal agent maintained for enterprise
-Gemini Code Assist workflows on Google Cloud. Learn more in the
-[Gemini CLI documentation](https://geminicli.com/docs/).
-
-## 📱 Android app
-
-This fork includes a native Android app that runs Gemini CLI on-device. It
-bundles Node.js 18 via
-[nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) and uses a
-Jetpack Compose Material 3 UI. Chat and Task modes, the model picker, saved chat
-history, search, and file import are wired to the on-device CLI. See
-[android/README.md](android/README.md) for build instructions, features, and
-limitations.
-
-## 📦 Installation
-
-See
-[Gemini CLI installation, execution, and releases](https://www.geminicli.com/docs/get-started/installation)
-for recommended system specifications and a detailed installation guide.
-
-### Quick Install
-
-#### Run instantly with npx
-
-```bash
-# Using npx (no installation required)
-npx @google/gemini-cli
-```
-
-#### Install globally with npm
-
-```bash
-npm install -g @google/gemini-cli
-```
-
-#### Install globally with Homebrew (macOS/Linux)
-
-```bash
-brew install gemini-cli
-```
-
-#### Install globally with MacPorts (macOS)
-
-```bash
-sudo port install gemini-cli
-```
-
-#### Install with Anaconda (for restricted environments)
-
-```bash
-# Create and activate a new environment
-conda create -y -n gemini_env -c conda-forge nodejs
-conda activate gemini_env
-
-# Install Gemini CLI globally via npm (inside the environment)
-npm install -g @google/gemini-cli
-```
-
-## Release Channels
-
-See [Releases](https://www.geminicli.com/docs/changelogs) for more details.
-
-### Preview
-
-New preview releases will be published each week at UTC 23:59 on Tuesdays. These
-releases will not have been fully vetted and may contain regressions or other
-outstanding issues. Please help us test and install with `preview` tag.
-
-```bash
-npm install -g @google/gemini-cli@preview
-```
-
-### Stable
-
-- New stable releases will be published each week at UTC 20:00 on Tuesdays, this
-  will be the full promotion of last week's `preview` release + any bug fixes
-  and validations. Use `latest` tag.
-
-```bash
-npm install -g @google/gemini-cli@latest
-```
-
-### Nightly
-
-- New releases will be published each day at UTC 00:00. This will be all changes
-  from the main branch as represented at time of release. It should be assumed
-  there are pending validations and issues. Use `nightly` tag.
-
-```bash
-npm install -g @google/gemini-cli@nightly
-```
-
-## 📋 Key Features
-
-### Code Understanding & Generation
-
-- Query and edit large codebases
-- Generate new apps from PDFs, images, or sketches using multimodal capabilities
-- Debug issues and troubleshoot with natural language
-
-### Automation & Integration
-
-- Automate operational tasks like querying pull requests or handling complex
-  rebases
-- Use MCP servers to connect new capabilities, including
-  [media generation with Imagen, Veo or Lyria](https://github.com/GoogleCloudPlatform/vertex-ai-creative-studio/tree/main/experiments/mcp-genmedia)
-- Run non-interactively in scripts for workflow automation
-
-## 🔐 Authentication Options
-
-Choose the authentication method that best fits your needs:
-
-### Option 1: Sign in with Google (OAuth login using your Google Account)
-
-#### When using a paid Code Assist License from your organization, remember to set the Google Cloud Project
-
-```bash
-# Set your Google Cloud Project
-export GOOGLE_CLOUD_PROJECT="YOUR_PROJECT_ID"
-gemini
-```
-
-### Option 2: Gemini API Key
-
-**✨ Best for:** Developers who need specific model control or paid tier access
-
-**Benefits:**
-
-- **Model selection**: Choose specific Gemini models
-- **Usage-based billing**: Upgrade for higher limits when needed
-
-```bash
-# Get your key from https://aistudio.google.com/apikey
-export GEMINI_API_KEY="YOUR_API_KEY"
-gemini
-```
-
-### Option 3: Vertex AI
-
-**✨ Best for:** Enterprise teams and production workloads
-
-**Benefits:**
-
-- **Enterprise features**: Advanced security and compliance
-- **Scalable**: Higher rate limits with billing account
-- **Integration**: Works with existing Google Cloud infrastructure
-
-```bash
-# Get your key from Google Cloud Console
-export GOOGLE_API_KEY="YOUR_API_KEY"
-export GOOGLE_GENAI_USE_VERTEXAI=true
-gemini
-```
-
-For Google Workspace accounts and other authentication methods, see the
-[authentication guide](https://www.geminicli.com/docs/get-started/authentication).
-
-## 🚀 Getting Started
-
-### Basic Usage
-
-#### Start in current directory
-
-```bash
-gemini
-```
-
-#### Include multiple directories
-
-```bash
-gemini --include-directories ../lib,../docs
-```
-
-#### Use specific model
-
-```bash
-gemini -m gemini-2.5-flash
-```
-
-#### Non-interactive mode for scripts
-
-Get a simple text response:
-
-```bash
-gemini -p "Explain the architecture of this codebase"
-```
-
-For more advanced scripting, including how to parse JSON and handle errors, use
-the `--output-format json` flag to get structured output:
-
-```bash
-gemini -p "Explain the architecture of this codebase" --output-format json
-```
-
-For real-time event streaming (useful for monitoring long-running operations),
-use `--output-format stream-json` to get newline-delimited JSON events:
-
-```bash
-gemini -p "Run tests and deploy" --output-format stream-json
-```
-
-### Quick Examples
-
-#### Start a new project
-
-```bash
-cd new-project/
-gemini
-> Write me a Discord bot that answers questions using a FAQ.md file I will provide
-```
-
-#### Analyze existing code
-
-```bash
-git clone https://github.com/google-gemini/gemini-cli
-cd gemini-cli
-gemini
-> Give me a summary of all of the changes that went in yesterday
-```
-
-## 📚 Documentation
-
-### Getting Started
-
-- [**Quickstart Guide**](https://www.geminicli.com/docs/get-started) - Get up
-  and running quickly.
-- [**Authentication Setup**](https://www.geminicli.com/docs/get-started/authentication) -
-  Detailed auth configuration.
-- [**Configuration Guide**](https://www.geminicli.com/docs/reference/configuration) -
-  Settings and customization.
-- [**Keyboard Shortcuts**](https://www.geminicli.com/docs/reference/keyboard-shortcuts) -
-  Productivity tips.
-
-### Core Features
-
-- [**Commands Reference**](https://www.geminicli.com/docs/reference/commands) -
-  All slash commands (`/help`, `/chat`, etc).
-- [**Custom Commands**](https://www.geminicli.com/docs/cli/custom-commands) -
-  Create your own reusable commands.
-- [**Context Files (GEMINI.md)**](https://www.geminicli.com/docs/cli/gemini-md) -
-  Provide persistent context to Gemini CLI.
-- [**Checkpointing**](https://www.geminicli.com/docs/cli/checkpointing) - Save
-  and resume conversations.
-- [**Token Caching**](https://www.geminicli.com/docs/cli/token-caching) -
-  Optimize token usage.
-
-### Tools & Extensions
-
-- [**Built-in Tools Overview**](https://www.geminicli.com/docs/reference/tools)
-  - [File System Operations](https://www.geminicli.com/docs/tools/file-system)
-  - [Shell Commands](https://www.geminicli.com/docs/tools/shell)
-  - [Web Fetch & Search](https://www.geminicli.com/docs/tools/web-fetch)
-- [**MCP Server Integration**](https://www.geminicli.com/docs/tools/mcp-server) -
-  Extend with custom tools.
-- [**Custom Extensions**](https://geminicli.com/docs/extensions/writing-extensions) -
-  Build and share your own commands.
-
-### Advanced Topics
-
-- [**Headless Mode (Scripting)**](https://www.geminicli.com/docs/cli/headless) -
-  Use Gemini CLI in automated workflows.
-- [**IDE Integration**](https://www.geminicli.com/docs/ide-integration) - VS
-  Code companion.
-- [**Sandboxing & Security**](https://www.geminicli.com/docs/cli/sandbox) - Safe
-  execution environments.
-- [**Trusted Folders**](https://www.geminicli.com/docs/cli/trusted-folders) -
-  Control execution policies by folder.
-- [**Enterprise Guide**](https://www.geminicli.com/docs/cli/enterprise) - Deploy
-  and manage in a corporate environment.
-- [**Telemetry & Monitoring**](https://www.geminicli.com/docs/cli/telemetry) -
-  Usage tracking.
-- [**Tools reference**](https://www.geminicli.com/docs/reference/tools) -
-  Built-in tools overview.
-- [**Local development**](https://www.geminicli.com/docs/local-development) -
-  Local development tooling.
-
-### Troubleshooting & Support
-
-- [**Troubleshooting Guide**](https://www.geminicli.com/docs/resources/troubleshooting) -
-  Common issues and solutions.
-- [**FAQ**](https://www.geminicli.com/docs/resources/faq) - Frequently asked
-  questions.
-- Use `/bug` command to report issues directly from the CLI.
-
-### Using MCP Servers
-
-Configure MCP servers in `~/.gemini/settings.json` to extend Gemini CLI with
-custom tools:
-
-```text
-> @github List my open pull requests
-> @slack Send a summary of today's commits to #dev channel
-> @database Run a query to find inactive users
-```
-
-See the
-[MCP Server Integration guide](https://www.geminicli.com/docs/tools/mcp-server)
-for setup instructions.
-
-## 🤝 Contributing
-
-We welcome contributions! Gemini CLI is fully open source (Apache 2.0), and we
-encourage the community to:
-
-- Report bugs and suggest features.
-- Improve documentation.
-- Submit code improvements.
-- Share your MCP servers and extensions.
-
-See our [Contributing Guide](./CONTRIBUTING.md) for development setup, coding
-standards, and how to submit pull requests.
-
-Check our [Official Roadmap](https://github.com/orgs/google-gemini/projects/11)
-for planned features and priorities.
-
-## 📖 Resources
-
-- **[Free Course](https://learn.deeplearning.ai/courses/gemini-cli-code-and-create-with-an-open-source-agent/information)** -
-  Learn the basics.
-- **[Official Roadmap](./ROADMAP.md)** - See what's coming next.
-- **[Changelog](https://www.geminicli.com/docs/changelogs)** - See recent
-  notable updates.
-- **[NPM Package](https://www.npmjs.com/package/@google/gemini-cli)** - Package
-  registry.
-- **[GitHub Issues](https://github.com/google-gemini/gemini-cli/issues)** -
-  Report bugs or request features.
-- **[Security Advisories](https://github.com/google-gemini/gemini-cli/security/advisories)** -
-  Security updates.
-
-### Uninstall
-
-See the [Uninstall Guide](https://www.geminicli.com/docs/resources/uninstall)
-for removal instructions.
-
-## 📄 Legal
-
-- **License**: [Apache License 2.0](LICENSE)
-- **Terms of Service**:
-  [Terms & Privacy](https://www.geminicli.com/docs/resources/tos-privacy)
-- **Security**: [Security Policy](SECURITY.md)
-
-<p align="left">
- <a href="https://www.star-history.com/google-gemini/gemini-cli">
-  <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=google-gemini/gemini-cli&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=google-gemini/gemini-cli" />
-   <img alt="Star History Rank" src="https://api.star-history.com/badge?repo=google-gemini/gemini-cli" />
-  </picture>
- </a>
+<p align="center">
+  <img src="docs/assets/gemini-cli-android-icon.svg" width="96" height="96" alt="Gemini CLI Android app icon" />
+</p>
+
+<h1 align="center">Gemini CLI Android</h1>
+
+<p align="center">
+  <strong>The real Gemini CLI, running entirely on your phone.</strong><br/>
+  Native Jetpack Compose UI · Node.js 18 on-device · Local-first Rustbucket agent
+</p>
+
+<p align="center">
+  <img src="docs/assets/gemini-cli-android-banner.svg" alt="Gemini CLI Android banner" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/Lynxifyy/gemini-cli-android/releases/latest"><img src="https://img.shields.io/github/v/release/Lynxifyy/gemini-cli-android?style=flat-square&label=release" alt="Latest release" /></a>
+  <a href="https://github.com/Lynxifyy/gemini-cli-android/actions/workflows/android.yml"><img src="https://img.shields.io/github/actions/workflow/status/Lynxifyy/gemini-cli-android/android.yml?style=flat-square&label=Android%20APK" alt="Android APK workflow" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Lynxifyy/gemini-cli-android?style=flat-square" alt="License" /></a>
+  <img src="https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android 7.0+" />
+  <img src="https://img.shields.io/badge/ABIs-arm64--v8a%20%7C%20armeabi--v7a%20%7C%20x86__64-8ab4f8?style=flat-square" alt="Supported ABIs" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/Lynxifyy/gemini-cli-android/releases/latest"><strong>Download the APK</strong></a>
+  ·
+  <a href="https://lynxifyy.github.io/gemini-cli-android/">Website</a>
+  ·
+  <a href="android/README.md">Build guide</a>
+  ·
+  <a href="android/CHANGELOG.md">Changelog</a>
 </p>
 
 ---
 
-<p align="center">
-  Built with ❤️ by Google and the open source community
-</p>
+## What is this?
+
+Gemini CLI Android packages the Gemini CLI agent into a self-contained Android
+app. The CLI runs on-device through
+[nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) (Node.js
+18.20.4), and the interface is a native Jetpack Compose Material 3 app. No
+Termux, laptop, server, or ADB session is required after installation.
+
+The app is built for people who want a real terminal agent in their pocket:
+inspect a repository, edit files, run tools, connect GitHub, generate media, and
+keep working offline with Rustbucket's local Rust + C++ brain.
+
+> **Fork notice:** this is the Android app fork maintained by
+> [Lynxifyy](https://github.com/Lynxifyy). It is not an official Google release.
+> The upstream CLI lives at
+> [google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli).
+
+## Highlights
+
+- **Real agent, not a wrapper.** Chat and Task modes run the actual Gemini CLI
+  with tool use, streaming output, saved conversations, and file editing.
+- **Rustbucket local-first agent.** A separate on-device agent with a native
+  Rust brain, a C++ search helper, and **260 tools** (188 local `rb_*` tools).
+  Scans, reviews, searches, outlines, plans, test runs, and builds work without
+  a hosted model.
+- **Open-ended answers when you want them.** Conversational questions and deep
+  explanations use a hosted Gemini model with automatic model fallback. If the
+  model is unavailable, Rustbucket keeps working locally and says so clearly.
+- **Native Material 3 UI.** Chat, task sidebar, live tool cards, question cards,
+  artifact previews, saved chats, search, and a first-run setup wizard.
+- **Three modes.**
+  - **Chat** — ask, plan, and explain.
+  - **Task** — edit files and run tools with a completion-focused prompt.
+  - **Rustbucket** — standalone local-first agent with its own warm black-orange
+    theme.
+- **GitHub workspace.** Connect with GitHub App authorization or a personal
+  access token, pick a repository, download a ZIP into an isolated workspace,
+  edit, and push back.
+- **Media generation.** Create images, charts, GIF/AVI/MP4 video previews, and
+  preview artifacts inside the app.
+- **On-device terminal.** A token-gated shell and web terminal with its own
+  popup menu.
+- **No telemetry from this fork.** Conversations and workspace files stay on the
+  device except for the model and GitHub requests you explicitly make.
+
+## Install
+
+1. Open the
+   [latest release](https://github.com/Lynxifyy/gemini-cli-android/releases/latest).
+2. Download `GeminiCLI-<version>.apk` and its `.sha256` file.
+3. Verify the checksum:
+
+   ```bash
+   sha256sum -c GeminiCLI-1.10.1.apk.sha256
+   ```
+
+4. Install the APK. Android 7.0 (API 24) or newer is required.
+5. Open the app, finish the setup wizard, and add a Gemini API key.
+
+The release APK is signed with the project's long-lived release key. Do not
+install builds from other sources over it; Android will reject the update or
+require uninstalling, which deletes local chats and workspaces.
+
+### First run
+
+- **API key** — create one in
+  [Google AI Studio](https://aistudio.google.com/apikey) and paste it into
+  Settings. Chat, Task, and hosted Rustbucket requests use it.
+- **Google sign-in** — optional, used for Google Drive app-data backup. If
+  Google shows "access blocked", add the signing-in account as a test user in
+  the OAuth consent screen, or use the API key flow.
+- **GitHub** — optional. Use a personal access token, or a build configured with
+  GitHub App credentials.
+
+## Rustbucket
+
+Rustbucket is the app's standalone agent. It does not start the Gemini CLI.
+
+```
+User prompt
+  ├─ deterministic local intent (scan / review / search / outline / plan / tests)
+  │    └─ Rust brain + C++ index → answer, no quota
+  ├─ media intent (image / chart / video)
+  │    └─ local PNG, GIF, AVI, or MP4 writer → artifact card
+  └─ open-ended question
+       ├─ hosted Gemini model with workspace brief + 260 tools
+       └─ local fallback if the model is unavailable
+```
+
+- **Local brain:** `rust/rustbucket` scans the workspace, ranks files, finds
+  symbols, builds a plan, and produces review findings.
+- **C++ helper:** `rust/rustbucket-cpp` provides a fast index and search hot
+  path.
+- **Toolkit:** 260 tools across files, text, git, tests, web research, archives,
+  C#/Unity/Godot/MonoGame, shaders, media, GitHub, and Android project
+  inspection.
+- **Workspace brief:** open-ended questions include a compact brief built from
+  the repository README, manifests, and top-level layout, so the first answer is
+  grounded in the actual project.
+
+Local-first means deterministic work stays local. It does not mean a small
+native binary pretends to be a general-purpose language model. Open-ended
+conversation needs a model; when one is unavailable, Rustbucket explains that
+and offers the local actions it can still perform.
+
+## How it works
+
+```
+MainActivity (Java)
+  └─ NodeRunner starts libgemini_node.so (nodejs-mobile)
+       └─ android/app/src/main/assets/nodejs-project/main.js
+            ├─ token-gated HTTP + SSE server on 127.0.0.1
+            ├─ chat-worker.js             Chat / Task
+            └─ rustbucket-chat-worker.js  Rustbucket
+                 ├─ rustbucket-tools.js   260 tools
+                 ├─ rustbucket-media.js   PNG / GIF / AVI / MP4
+                 └─ native rustbucket + rustbucket-cpp
+  └─ ChatClient (Kotlin) streams events into Compose UI
+```
+
+The HTTP server binds to loopback only. `/chat` and `/tool/*` require a random
+per-launch token. The terminal uses the token-gated `/tool/shell` endpoint.
+
+## Build from source
+
+### Requirements
+
+- JDK 21
+- Android SDK platform 35 and build-tools 35.0.0
+- Android NDK 27.0.12077973
+- CMake 3.22.1
+- Node.js 22+ and npm on the build machine
+
+### Debug build
+
+```bash
+npm ci
+bash android/scripts/prepare.sh
+cd android
+./gradlew :app:assembleDebug
+```
+
+The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Release build
+
+Create `android/keystore.properties` (gitignored):
+
+```properties
+storeFile=/absolute/path/to/release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+Then run:
+
+```bash
+cd android
+./gradlew :app:assembleRelease
+```
+
+You can also set `GEMINI_ANDROID_KEYSTORE`, `GEMINI_ANDROID_STORE_PASSWORD`,
+`GEMINI_ANDROID_KEY_ALIAS`, and `GEMINI_ANDROID_KEY_PASSWORD`. Without a
+keystore the release build is unsigned.
+
+### Optional OAuth configuration
+
+```bash
+export GEMINI_GOOGLE_CLIENT_ID='...apps.googleusercontent.com'
+export GEMINI_GOOGLE_REDIRECT_URI='dev.geminicli.android:/oauth2redirect'
+export GEMINI_GITHUB_APP_CLIENT_ID='...'
+export GEMINI_GITHUB_APP_CLIENT_SECRET='...'
+export GEMINI_GITHUB_APP_SLUG='your-app-slug'
+export GEMINI_GITHUB_APP_REDIRECT_URI='https://lynxifyy.github.io/gemini-cli-android/github-callback'
+```
+
+The app also includes a built-in Google OAuth client for Drive backup and a
+GitHub personal-access-token fallback, so a build works without these values.
+
+### Tests
+
+```bash
+cd android
+./gradlew :app:testDebugUnitTest
+```
+
+## Project layout
+
+| Path                                               | Purpose                             |
+| -------------------------------------------------- | ----------------------------------- |
+| `android/app/src/main/java/com/gemini/ui/`         | Compose screens and theme           |
+| `android/app/src/main/java/dev/geminicli/android/` | Runtime, stores, chat client, OAuth |
+| `android/app/src/main/assets/nodejs-project/`      | Node runtime, workers, toolkits     |
+| `android/app/src/main/cpp/`                        | JNI bridge and native node runner   |
+| `rust/rustbucket/`                                 | Local Rust brain                    |
+| `rust/rustbucket-cpp/`                             | C++ index/search helper             |
+| `docs/`                                            | GitHub Pages site and brand assets  |
+
+## Privacy
+
+- Chats, settings, imported files, and workspaces are stored on the device.
+- Model requests go to the Gemini API endpoint you configure.
+- GitHub requests go only to GitHub when you connect or push.
+- Google Drive backup is opt-in and uses the `drive.appdata` scope.
+- This fork does not add analytics or telemetry.
+
+## Contributing
+
+Issues and pull requests are welcome at
+[Lynxifyy/gemini-cli-android](https://github.com/Lynxifyy/gemini-cli-android).
+Please include the app version, Android version, device ABI, and a logcat
+excerpt for runtime bugs.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Gemini CLI Android is a fork of
+[google-gemini/gemini-cli](https://github.com/google-gemini/gemini-cli),
+Copyright Google LLC, licensed under the Apache License 2.0. Fork modifications
+and the Android app are Copyright 2025-2026 Lynxifyy.
+
+## Acknowledgements
+
+- [Gemini CLI](https://github.com/google-gemini/gemini-cli)
+- [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)
+- [Jetpack Compose](https://developer.android.com/jetpack/compose)
+- [Rust](https://www.rust-lang.org/) and the Rustbucket contributors

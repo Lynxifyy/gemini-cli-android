@@ -12,7 +12,7 @@ ADB session is needed after installation.
 - Chat, Task, and Rustbucket modes. Task mode runs the CLI with tools enabled
   and a task-completion prompt. Rustbucket mode runs Rustbucket's own
   local-first agent with a warm black-orange theme, a native Rust brain and C++
-  search helper, 88 workspace/research/media tools, automatic model fallback, a
+  search helper, 260 workspace/research/media tools, automatic model fallback, a
   ranked code index, image input, and PNG/GIF/AVI/MP4 generation.
 - Model picker with the real Gemini CLI models (`auto`, Gemini 3.5 Flash, Gemini
   3.1 Pro, Gemini 3.5 Flash Lite, Gemma 4) and a custom model ID field.
@@ -29,7 +29,7 @@ ADB session is needed after installation.
   local Rust brain, C++ search helper, and optional model loop; it never starts
   the CLI. Local scans, reviews, searches, plans, code examples, and template
   generation work without an API key. Rustbucket Search indexes the workspace
-  for ranked search, symbols, outlines, and metrics; 88 tools cover editing,
+  for ranked search, symbols, outlines, and metrics; 260 tools cover editing,
   git, tests, web research, archives, C#/Unity/Godot/MonoGame, shaders,
   image/chart/video generation (MP4/WebM via ffmpeg, AVI/GIF fallback), and
   Android project inspection.
@@ -57,7 +57,7 @@ MainActivity (Java)
        - serves a token-gated /chat SSE endpoint on 127.0.0.1
   -> chat-worker.js (Chat/Task) or rustbucket-chat-worker.js (Rustbucket)
        - Chat/Task: one headless Gemini CLI turn with stream-json output
-       - Rustbucket: local-first Rust/C++ brain, optional model loop, 88 tools, model fallback, and media input/output
+       - Rustbucket: local-first Rust/C++ brain, optional model loop, 260 tools, model fallback, and media input/output
   -> ChatClient (Kotlin)
        - streams events into the Compose UI
 ```

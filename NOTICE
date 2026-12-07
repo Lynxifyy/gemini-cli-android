@@ -1,0 +1,20 @@
+Gemini CLI Android
+Copyright 2025-2026 Lynxifyy
+
+This product is a fork of Gemini CLI:
+https://github.com/google-gemini/gemini-cli
+Copyright Google LLC
+Licensed under the Apache License, Version 2.0.
+
+The Android application, Rustbucket agent, native Rust/C++ helpers, Compose UI,
+brand assets, and fork-specific documentation are original work by the
+Gemini CLI Android contributors and are distributed under the Apache License,
+Version 2.0.
+
+This product includes software developed by the Node.js project
+(https://nodejs.org/), nodejs-mobile
+(https://github.com/nodejs-mobile/nodejs-mobile), and the Android Open Source
+Project (https://source.android.com/).
+
+Third-party dependencies retain their own licenses. See the dependency
+manifests and upstream projects for details.

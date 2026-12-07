@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Gemini CLI Android app icon">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12151b"/>
+      <stop offset="1" stop-color="#07080a"/>
+    </linearGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8ab4f8"/>
+      <stop offset=".55" stop-color="#c58af9"/>
+      <stop offset="1" stop-color="#f28b82"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="16" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="1" y="1" width="510" height="510" rx="115" fill="none" stroke="#2a303a" stroke-width="2"/>
+  <g filter="url(#glow)">
+    <path d="M238 92c5 58 47 100 105 105-58 5-100 47-105 105-5-58-47-100-105-105 58-5 100-47 105-105Z" fill="url(#star)"/>
+    <path d="M374 104c3 30 24 51 54 54-30 3-51 24-54 54-3-30-24-51-54-54 30-3 51-24 54-54Z" fill="#c58af9" opacity=".92"/>
+  </g>
+  <path d="M164 330h184a22 22 0 0 1 22 22v38a22 22 0 0 1-22 22H164a22 22 0 0 1-22-22v-38a22 22 0 0 1 22-22Z" fill="#161a21" stroke="#303744" stroke-width="2"/>
+  <circle cx="184" cy="371" r="8" fill="#8ab4f8"/>
+  <path d="M212 371h96" stroke="#9aa3af" stroke-width="10" stroke-linecap="round" opacity=".55"/>
+  <path d="M212 392h58" stroke="#6b7480" stroke-width="8" stroke-linecap="round" opacity=".5"/>
+</svg>
