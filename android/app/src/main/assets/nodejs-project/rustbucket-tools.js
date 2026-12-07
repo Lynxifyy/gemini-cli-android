@@ -795,7 +795,11 @@ function createToolkit(ctx) {
     'rustbucket_outline',
     (a) => json(index.outline(a.path)) || `not indexed: ${a.path}`,
   );
-  add('rustbucket_deps', 'Show dependency manifests for the workspace.', {});
+  add(
+    'rustbucket_deps',
+    'Show dependency manifests plus the UI and native-bridge graph.',
+    {},
+  );
   handle('rustbucket_deps', () => {
     const names = [
       'package.json',
@@ -806,8 +810,13 @@ function createToolkit(ctx) {
       'build.gradle.kts',
       'pom.xml',
       'go.mod',
+      'settings.gradle',
+      'settings.gradle.kts',
+      'AndroidManifest.xml',
+      'app/src/main/AndroidManifest.xml',
+      'android/app/src/main/AndroidManifest.xml',
     ];
-    return (
+    const manifests =
       names
         .map((name) => {
           const file = path.join(root, name);
@@ -816,8 +825,22 @@ function createToolkit(ctx) {
             : '';
         })
         .filter(Boolean)
-        .join('\n\n') || 'no dependency manifest found'
-    );
+        .join('\n\n') || 'no dependency manifest found';
+    const ui = [];
+    const bridges = [];
+    const has = (pattern) => index.regex(pattern, '', 1).length > 0;
+    if (has('androidx\\.compose|@Composable')) ui.push('Jetpack Compose');
+    if (has('setContentView|findViewById|R\\.layout\\.'))
+      ui.push('Android XML Views');
+    if (has('ImGui::|imgui\\.h')) ui.push('Dear ImGui (C++)');
+    if (has('JNIEXPORT|System\\.loadLibrary|external fun')) bridges.push('JNI');
+    if (has('Class\\.forName|getDeclaredMethod|getDeclaredField'))
+      bridges.push('Java reflection');
+    return `${manifests}\n\n--- project graph ---\nUI: ${
+      ui.length ? ui.join(', ') : 'unknown'
+    }\nNative bridges: ${
+      bridges.length ? bridges.join(', ') : 'none detected'
+    }`;
   });
   add('rustbucket_todos', 'Find TODO, FIXME, HACK, and XXX comments.', {
     limit: { type: 'NUMBER' },

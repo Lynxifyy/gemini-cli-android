@@ -32,7 +32,9 @@ ADB session is needed after installation.
   for ranked search, symbols, outlines, and metrics; 260 tools cover editing,
   git, tests, web research, archives, C#/Unity/Godot/MonoGame, shaders,
   image/chart/video generation (MP4/WebM via ffmpeg, AVI/GIF fallback), and
-  Android project inspection.
+  Android project inspection. Before writing code it verifies symbols with
+  `verify_symbols`, reads exact call sites with `file_context`, and runs
+  `verify_patch` after edits; placeholders and failing builds are rejected.
 - Live task sidebar for agent tools, live question cards, generated-file cards
   with preview/download actions, and in-app file previews.
 - Repository picker with search, private-repo badges, safe ZIP extraction, and

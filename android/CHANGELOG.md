@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.11.0 (2026-12-03)
+
+### Added
+
+- `verify_symbols` checks package names, classes, methods, and identifiers
+  against the live workspace index before they are used. It returns exact
+  declarations and references, and `ok=false` for invented names.
+- `file_context` returns numbered lines around a symbol, the file outline, and
+  every call site, so patches connect to real integration points.
+- `project_profile` maps manifests, languages, Compose/XML/ImGui UI stacks, and
+  JNI or reflection bridges.
+- `verify_patch` scans changed files for placeholders, runs `git diff --check`,
+  and compiles or tests the project.
+- Automatic verification gate: after file edits, Rustbucket runs `verify_patch`
+  itself. Failed checks are fed back to the model, and delivery is marked
+  unverified if the build still fails.
+- `read_file` now supports line offsets and limits with numbered output.
+
+### Changed
+
+- Rustbucket follows a ground-truth protocol: verify symbols, inspect the file
+  context, patch the real call site, then build or test.
+- Anti-placeholder policy rejects TODO/FIXME comments, "insert logic here",
+  omitted-code ellipses, `unimplemented!()`, `todo!()`, and stub returns.
+- Platform safety guidance now blocks privileged Android assumptions such as
+  writing `oom_score_adj` from an unprivileged app sandbox.
+
 ## 1.10.1 (2026-12-03)
 
 ### Fixed

@@ -977,7 +977,7 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
     Page("Rustbucket", back) {
         val p = LocalPal.current
         Text(
-            "Rustbucket runs scans, reviews, searches and edits on-device. Open-ended questions use a hosted model, with local fallback if it is unavailable.",
+            "Rustbucket runs scans, reviews, searches and edits on-device with ground-truth symbol checks and build verification. Open-ended questions use a hosted model, with local fallback if it is unavailable.",
             color = p.sub,
             fontSize = 13.sp,
         )

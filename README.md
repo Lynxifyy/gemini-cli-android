@@ -86,7 +86,7 @@ keep working offline with Rustbucket's local Rust + C++ brain.
 3. Verify the checksum:
 
    ```bash
-   sha256sum -c GeminiCLI-1.10.1.apk.sha256
+   sha256sum -c GeminiCLI-1.11.0.apk.sha256
    ```
 
 4. Install the APK. Android 7.0 (API 24) or newer is required.
@@ -129,6 +129,11 @@ User prompt
 - **Toolkit:** 260 tools across files, text, git, tests, web research, archives,
   C#/Unity/Godot/MonoGame, shaders, media, GitHub, and Android project
   inspection.
+- **Ground-truth checks:** `verify_symbols` confirms packages, classes, and
+  methods before they are used; `file_context` shows exact call sites and
+  integration points; `project_profile` maps Compose, XML, ImGui, JNI, and
+  reflection; `verify_patch` rejects placeholders and runs the build or tests
+  before delivery.
 - **Workspace brief:** open-ended questions include a compact brief built from
   the repository README, manifests, and top-level layout, so the first answer is
   grounded in the actual project.

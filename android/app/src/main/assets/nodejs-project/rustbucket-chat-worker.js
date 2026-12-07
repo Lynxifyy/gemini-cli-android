@@ -38,6 +38,9 @@ const MODEL_CHAIN = [
   ),
 ];
 const pendingArtifacts = [];
+const mutatedFiles = new Set();
+let changedThisTurn = false;
+let verifiedThisTurn = false;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const VIDEO_EXT = /\.(mp4|webm|mov|mkv|avi|m4v)$/i;
 const SKIP = new Set([
@@ -161,7 +164,7 @@ function readTextFile(value) {
   return bytes.toString('utf8');
 }
 
-function runShell(command) {
+function runShell(command, timeoutMs = 120000) {
   return new Promise((resolve) => {
     const shell = fs.existsSync('/system/bin/sh') ? '/system/bin/sh' : 'sh';
     const child = spawn(shell, ['-c', String(command)], {
@@ -182,7 +185,7 @@ function runShell(command) {
     child.stderr.on('data', (chunk) => {
       stderr = append(stderr, chunk);
     });
-    const timer = setTimeout(() => child.kill('SIGKILL'), 120000);
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.on('error', (error) => {
       clearTimeout(timer);
       resolve({
@@ -362,6 +365,416 @@ function buildRepoBrief() {
   return parts.join('\n\n').slice(0, 24000);
 }
 
+const MUTATING_TOOLS = new Set([
+  'write_file',
+  'append_file',
+  'write_many',
+  'search_replace',
+  'replace_lines',
+  'insert_lines',
+  'delete_file',
+  'csharp_project',
+  'unity_script',
+  'godot_project',
+  'monogame_project',
+  'shader_file',
+]);
+const VERIFY_TOOLS = new Set([
+  'verify_patch',
+  'run_tests',
+  'run_build',
+  'gradle_task',
+  'cargo_task',
+  'npm_script',
+  'make_task',
+  'python_task',
+]);
+
+function placeholderIssue(value) {
+  const source = String(value == null ? '' : value);
+  if (!source.trim()) return '';
+  const checks = [
+    [
+      /^\s*(?:\/\/|#|\/\*|\*)\s*(?:TODO|FIXME|HACK|XXX)\b/im,
+      'contains a TODO/FIXME/HACK placeholder comment',
+    ],
+    [
+      /\b(?:insert|add|put)\s+(?:the\s+)?(?:logic|code|implementation)\s+here\b/i,
+      'contains an "insert logic here" placeholder',
+    ],
+    [
+      /\byour\s+(?:code|implementation)\s+here\b/i,
+      'contains a "your code here" placeholder',
+    ],
+    [
+      /\.\.\.\s*(?:rest|remaining|existing)\s+(?:of\s+)?(?:the\s+)?(?:code|file|implementation)\b/i,
+      'contains an ellipsis placeholder for omitted code',
+    ],
+    [
+      /^\s*(?:\/\/|#|\*)\s*\.\.\.\s*$/im,
+      'contains a bare ellipsis placeholder',
+    ],
+    [
+      /\bthrow\s+new\s+Error\s*\(\s*['"](?:not implemented|todo|placeholder)/i,
+      'throws a not-implemented placeholder',
+    ],
+    [
+      /\bunimplemented!\s*\(\s*\)|\btodo!\s*\(\s*\)/,
+      'contains a Rust todo/unimplemented stub',
+    ],
+    [
+      /\breturn\s+(?:null|nil|undefined|false)\s*;\s*\/\/\s*(?:stub|placeholder|todo)/i,
+      'returns a stub value',
+    ],
+  ];
+  for (const [pattern, message] of checks) {
+    if (pattern.test(source)) return message;
+  }
+  return '';
+}
+
+function mutationContent(name, input) {
+  if (name === 'write_file' || name === 'append_file')
+    return String(input.content != null ? input.content : '');
+  if (name === 'write_many')
+    return (Array.isArray(input.files) ? input.files : [])
+      .map((item) => String((item && item.content) || ''))
+      .join('\n');
+  if (name === 'search_replace')
+    return String(input.replacement != null ? input.replacement : '');
+  if (name === 'replace_lines' || name === 'insert_lines')
+    return String(input.content != null ? input.content : '');
+  return '';
+}
+
+function recordMutation(name, input, output) {
+  if (!MUTATING_TOOLS.has(name) || /^error:/i.test(String(output))) return;
+  changedThisTurn = true;
+  const target = pathArg(input, '');
+  if (target && target !== '.') mutatedFiles.add(String(target));
+  if (name === 'write_many') {
+    for (const item of Array.isArray(input.files) ? input.files : []) {
+      if (item && item.path) mutatedFiles.add(String(item.path));
+    }
+  }
+  if (name === 'search_replace') {
+    try {
+      const parsed = JSON.parse(String(output));
+      for (const file of Array.isArray(parsed.changed) ? parsed.changed : [])
+        mutatedFiles.add(String(file));
+    } catch {
+      /* search_replace may return non-JSON on older toolkits */
+    }
+  }
+}
+
+function recordVerification(name, input, output) {
+  if (name === 'verify_patch') {
+    try {
+      const parsed = JSON.parse(String(output));
+      verifiedThisTurn = parsed.passed !== false;
+      return;
+    } catch {
+      verifiedThisTurn = false;
+      return;
+    }
+  }
+  if (VERIFY_TOOLS.has(name)) {
+    verifiedThisTurn = true;
+    return;
+  }
+  if (name === 'run_shell') {
+    const command = String(input.command || input.cmd || '');
+    if (
+      /\b(?:build|test|check|lint|gradle|cargo|npm|make|javac|tsc|pytest)\b/i.test(
+        command,
+      )
+    )
+      verifiedThisTurn = true;
+  }
+}
+
+function symbolPattern(symbol) {
+  const raw = String(symbol || '').trim();
+  if (!raw) return '';
+  const escaped = raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return /^[A-Za-z_$][\w$]*$/.test(raw) ? `\\b${escaped}\\b` : escaped;
+}
+
+async function verifySymbols(input) {
+  const values = (
+    Array.isArray(input.symbols) ? input.symbols : [input.symbol || input.query]
+  )
+    .map((item) => String(item || '').trim())
+    .filter(Boolean)
+    .slice(0, 25);
+  if (!values.length)
+    return JSON.stringify({ ok: false, error: 'symbols is required' });
+  const results = [];
+  for (const symbol of values) {
+    let references = [];
+    let declarations = [];
+    try {
+      references = JSON.parse(
+        await toolkit.execute('search_regex', {
+          pattern: symbolPattern(symbol),
+          flags: '',
+          limit: 30,
+        }),
+      );
+    } catch {
+      references = [];
+    }
+    try {
+      declarations = JSON.parse(
+        await toolkit.execute('search_symbols', { query: symbol, limit: 30 }),
+      );
+    } catch {
+      declarations = [];
+    }
+    const exactDeclarations = (
+      Array.isArray(declarations) ? declarations : []
+    ).filter((item) => item && String(item.name || '') === symbol);
+    results.push({
+      symbol,
+      ok: references.length > 0 || exactDeclarations.length > 0,
+      declarations: exactDeclarations,
+      references: Array.isArray(references) ? references : [],
+    });
+  }
+  return JSON.stringify(
+    { ok: results.every((item) => item.ok), results },
+    null,
+    2,
+  );
+}
+
+async function fileContext(input) {
+  const file = inside(pathArg(input));
+  const source = readTextFile(file);
+  const lines = source.split('\n');
+  const symbol = String(input.symbol || '').trim();
+  let line = Number(input.line) || 0;
+  if (!line && symbol) {
+    const found = lines.findIndex((text) => text.includes(symbol));
+    line = found >= 0 ? found + 1 : 1;
+  }
+  if (!line) line = 1;
+  line = Math.max(1, Math.min(lines.length || 1, line));
+  const radius = Math.max(5, Math.min(200, Number(input.radius) || 50));
+  const start = Math.max(1, line - radius);
+  const end = Math.min(lines.length, line + radius);
+  let references = [];
+  if (symbol) {
+    try {
+      references = JSON.parse(
+        await toolkit.execute('search_regex', {
+          pattern: symbolPattern(symbol),
+          flags: '',
+          limit: 40,
+        }),
+      );
+    } catch {
+      references = [];
+    }
+  }
+  let outline = null;
+  try {
+    outline = JSON.parse(
+      await toolkit.execute('rustbucket_outline', { path: relative(file) }),
+    );
+  } catch {
+    outline = null;
+  }
+  return JSON.stringify(
+    {
+      path: relative(file),
+      line,
+      start,
+      end,
+      totalLines: lines.length,
+      symbols: outline && Array.isArray(outline.symbols) ? outline.symbols : [],
+      context: lines
+        .slice(start - 1, end)
+        .map((text, index) => `${start + index}: ${text}`),
+      references: Array.isArray(references) ? references : [],
+    },
+    null,
+    2,
+  );
+}
+
+async function projectProfile() {
+  let metrics = {};
+  try {
+    metrics = JSON.parse(await toolkit.execute('rustbucket_metrics', {}));
+  } catch {
+    metrics = {};
+  }
+  const markers = [
+    ['compose', 'androidx\\.compose|@Composable'],
+    ['xmlViews', 'setContentView|findViewById|R\\.layout\\.'],
+    ['imgui', 'ImGui::|imgui\\.h'],
+    [
+      'jni',
+      'JNIEXPORT|System\\.loadLibrary|external fun|native\\s+\\w+\\s*\\(',
+    ],
+    ['reflection', 'Class\\.forName|getDeclaredMethod|getDeclaredField'],
+    ['rust', 'Cargo\\.toml|\\bfn\\s+\\w+\\s*\\('],
+    ['gradle', 'com\\.android\\.application|com\\.android\\.library'],
+  ];
+  const detected = {};
+  for (const [name, pattern] of markers) {
+    try {
+      const hits = JSON.parse(
+        await toolkit.execute('search_regex', { pattern, flags: '', limit: 3 }),
+      );
+      detected[name] = Array.isArray(hits) ? hits.length > 0 : false;
+    } catch {
+      detected[name] = false;
+    }
+  }
+  const manifests = [
+    'settings.gradle',
+    'settings.gradle.kts',
+    'build.gradle',
+    'build.gradle.kts',
+    'Cargo.toml',
+    'package.json',
+    'pyproject.toml',
+    'go.mod',
+    'pom.xml',
+    'AndroidManifest.xml',
+    'app/src/main/AndroidManifest.xml',
+    'android/app/src/main/AndroidManifest.xml',
+  ].filter((name) => fs.existsSync(path.join(WORKSPACE, name)));
+  const ui = [];
+  if (detected.compose) ui.push('Jetpack Compose');
+  if (detected.xmlViews) ui.push('Android XML Views');
+  if (detected.imgui) ui.push('Dear ImGui (C++)');
+  const bridges = [];
+  if (detected.jni) bridges.push('JNI');
+  if (detected.reflection) bridges.push('Java reflection');
+  return JSON.stringify(
+    {
+      root: WORKSPACE,
+      files: metrics.files || 0,
+      lines: metrics.lines || 0,
+      languages: metrics.languages || [],
+      manifests,
+      uiStack: ui.length ? ui : ['unknown'],
+      nativeBridges: bridges.length ? bridges : ['none detected'],
+      markers: detected,
+    },
+    null,
+    2,
+  );
+}
+
+async function changedFiles() {
+  const files = new Set(mutatedFiles);
+  try {
+    const result = await runShell(
+      'git status --porcelain --untracked-files=all',
+    );
+    if (result.code === 0) {
+      for (const line of result.stdout.split('\n')) {
+        if (!line.trim()) continue;
+        const value = line.slice(3).split(' -> ').pop().trim();
+        if (value) files.add(value.replace(/^"|"$/g, ''));
+      }
+    }
+  } catch {
+    /* not a git workspace */
+  }
+  return [...files];
+}
+
+function defaultVerifyCommand() {
+  if (fs.existsSync(path.join(WORKSPACE, 'gradlew')))
+    return './gradlew assembleDebug --console=plain';
+  if (fs.existsSync(path.join(WORKSPACE, 'Cargo.toml')))
+    return 'cargo check --quiet';
+  if (fs.existsSync(path.join(WORKSPACE, 'package.json')))
+    return 'npm test --if-present';
+  if (fs.existsSync(path.join(WORKSPACE, 'pyproject.toml')))
+    return 'python3 -m compileall -q .';
+  if (fs.existsSync(path.join(WORKSPACE, 'go.mod'))) return 'go build ./...';
+  if (fs.existsSync(path.join(WORKSPACE, 'Makefile'))) return 'make';
+  return '';
+}
+
+async function verifyPatch(input = {}) {
+  const files = mutatedFiles.size ? [...mutatedFiles] : await changedFiles();
+  const issues = [];
+  for (const file of files) {
+    if (
+      !/\.(?:kt|java|js|jsx|ts|tsx|rs|c|cc|cpp|h|hpp|cs|py|go|gradle|kts|xml|json|sh)$/i.test(
+        file,
+      )
+    )
+      continue;
+    try {
+      const issue = placeholderIssue(readTextFile(file));
+      if (issue) issues.push({ path: file, issue });
+    } catch {
+      /* binary or unreadable file */
+    }
+  }
+  const gitRoot = await runShell('git rev-parse --is-inside-work-tree');
+  if (gitRoot.code === 0 && gitRoot.stdout.trim() === 'true') {
+    const diff = await runShell('git diff --check');
+    if (diff.code !== 0 && (diff.stdout || diff.stderr)) {
+      issues.push({
+        path: 'git diff --check',
+        issue: truncate(`${diff.stdout}${diff.stderr}`, 8000),
+      });
+    }
+  }
+  let build = {
+    command: '',
+    ok: null,
+    skipped: true,
+    output: '',
+  };
+  if (input.build !== false) {
+    const command =
+      String(input.command || '').trim() || defaultVerifyCommand();
+    if (command) {
+      build = { command, ok: null, skipped: false, output: '' };
+      const result = await runShell(command, 300000);
+      build.ok = result.code === 0;
+      build.output = truncate(
+        `${result.stdout}${result.stderr ? `\n${result.stderr}` : ''}`,
+        20000,
+      );
+      if (
+        !build.ok &&
+        /(?:command not found|not found|No such file|java: not found|ENOENT)/i.test(
+          build.output,
+        )
+      ) {
+        build.skipped = true;
+        build.reason = 'toolchain unavailable';
+      }
+    } else {
+      build.reason = 'no build system detected';
+    }
+  } else {
+    build.reason = 'build disabled by request';
+  }
+  return JSON.stringify(
+    {
+      passed: issues.length === 0 && build.ok !== false,
+      files,
+      issues,
+      build,
+    },
+    null,
+    2,
+  );
+}
+
 function conversationalFallback(task, reason) {
   const text = String(task || '').trim();
   const lower = text.toLowerCase();
@@ -432,6 +845,18 @@ const toolkit = createToolkit({
 });
 
 async function executeTool(name, args) {
+  const input = args && typeof args === 'object' ? args : {};
+  const issue = placeholderIssue(mutationContent(name, input));
+  if (issue) {
+    return `error: rejected by the anti-placeholder policy: ${issue}. Write the complete implementation, with no TODO, stub, or omitted code.`;
+  }
+  const output = await executeToolInner(name, input);
+  recordMutation(name, input, output);
+  recordVerification(name, input, output);
+  return output;
+}
+
+async function executeToolInner(name, args) {
   if (toolkit.has(name)) return toolkit.execute(name, args);
   if (mediaToolkit.has(name)) return mediaToolkit.execute(name, args);
   const input = args && typeof args === 'object' ? args : {};
@@ -441,8 +866,20 @@ async function executeTool(name, args) {
       listFiles(pathArg(input), out, 0);
       return out.join('\n') || '(empty directory)';
     }
-    case 'read_file':
-      return truncate(readTextFile(pathArg(input)), 200_000);
+    case 'read_file': {
+      const source = readTextFile(pathArg(input));
+      const lines = source.split('\n');
+      const offset = Math.max(1, Number(input.offset) || 1);
+      const limit = Math.max(1, Math.min(5000, Number(input.limit) || 2000));
+      const end = Math.min(lines.length, offset + limit - 1);
+      return truncate(
+        lines
+          .slice(offset - 1, end)
+          .map((text, index) => `${offset + index}: ${text}`)
+          .join('\n'),
+        200_000,
+      );
+    }
     case 'write_file': {
       const absolute = inside(pathArg(input));
       const content = String(
@@ -527,6 +964,14 @@ async function executeTool(name, args) {
         await runCpp('diff', ['--a', inside(a), '--b', inside(b)]),
       );
     }
+    case 'verify_symbols':
+      return verifySymbols(input);
+    case 'file_context':
+      return fileContext(input);
+    case 'project_profile':
+      return projectProfile();
+    case 'verify_patch':
+      return verifyPatch(input);
     case 'update_task':
       return updateTask(input);
     default:
@@ -551,7 +996,8 @@ const BASE_TOOLS = [
   },
   {
     name: 'read_file',
-    description: 'Read a UTF-8 text file in the workspace.',
+    description:
+      'Read a UTF-8 text file with 1-based line numbers. Use offset and limit for large files.',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -559,8 +1005,86 @@ const BASE_TOOLS = [
           type: 'STRING',
           description: 'File path relative to the workspace.',
         },
+        offset: {
+          type: 'NUMBER',
+          description: 'First line to return, 1-based.',
+        },
+        limit: {
+          type: 'NUMBER',
+          description: 'Maximum lines to return, up to 5000.',
+        },
       },
       required: ['path'],
+    },
+  },
+  {
+    name: 'verify_symbols',
+    description:
+      'Ground-truth check: confirm that package names, classes, methods, or identifiers exist in the workspace before using them. Returns exact declarations and references, or ok=false.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        symbols: {
+          type: 'ARRAY',
+          items: { type: 'STRING' },
+          description: 'Names to verify.',
+        },
+        symbol: {
+          type: 'STRING',
+          description: 'A single name to verify when symbols is omitted.',
+        },
+      },
+    },
+  },
+  {
+    name: 'file_context',
+    description:
+      'Show numbered lines around a target line or symbol, plus every call site. Use before patching to find exact injection and integration points.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        path: {
+          type: 'STRING',
+          description: 'File path relative to the workspace.',
+        },
+        line: {
+          type: 'NUMBER',
+          description: 'Target line, 1-based.',
+        },
+        symbol: {
+          type: 'STRING',
+          description: 'Find the line containing this symbol.',
+        },
+        radius: {
+          type: 'NUMBER',
+          description: 'Lines before and after the target, default 50.',
+        },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'project_profile',
+    description:
+      'Report the workspace dependency and UI graph: manifests, languages, Compose vs XML vs ImGui, JNI or reflection bridges, and build systems.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'verify_patch',
+    description:
+      'Mandatory delivery gate after edits: scan changed files for placeholders, run git diff --check, then compile or test the project. Returns passed=true only when the checks pass or no toolchain is available.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        build: {
+          type: 'BOOLEAN',
+          description: 'Run the detected build or test command. Default true.',
+        },
+        command: {
+          type: 'STRING',
+          description: 'Override the verification command.',
+        },
+      },
     },
   },
   {
@@ -707,8 +1231,12 @@ const TOOLS = BASE_TOOLS.concat(toolkit.tools, mediaToolkit.tools);
 const SYSTEM = [
   'You are Rustbucket, a standalone autonomous coding and research agent running directly on Android.',
   'You do not use Gemini CLI and you must not ask for or use it. Work with the tools provided.',
-  'Inspect the workspace before editing. Make focused changes, run the relevant checks, and verify the result.',
-  'Use list_files, read_file, search_text, and rustbucket_symbols to understand code; write_file, search_replace, and the edit tools to change it; run_tests/run_build for verification.',
+  'GROUND TRUTH PROTOCOL: never write a package, class, function, method, variable, or resource name until verify_symbols or search_symbols confirms it exists in this workspace. If a symbol is not found, read the real file with file_context before writing anything.',
+  'Before any patch, call project_profile and file_context. Identify the exact existing call site, lifecycle hook, navigation entry, render loop, or event bus that the change must connect to. Never deliver a standalone file in a vacuum.',
+  'After every edit, call verify_patch. It scans changed files for placeholders, runs git diff --check, and compiles or tests the project. If it fails, fix the failure and run it again. Do not claim success without a passing check.',
+  'ANTI-PLACEHOLDER POLICY: write complete implementations. TODO, FIXME, HACK, insert logic here, your code here, omitted-code ellipses, unimplemented!(), todo!(), and stub returns are rejected automatically.',
+  'PLATFORM SAFETY: an unprivileged Android app cannot write oom_score_adj, kernel tunables, or other root-only paths. Prefer Android APIs and user-space fallbacks; never claim a privileged write will work.',
+  'Use list_files, read_file, search_text, verify_symbols, file_context, project_profile, and rustbucket_symbols to understand code; write_file, search_replace, and the edit tools to change it; verify_patch, run_tests, and run_build for verification.',
   'Use web_search and web_fetch for research. Use csharp_project/unity_script/godot_project/monogame_project for 2D or 3D work.',
   'Rustbucket Search is your fast code index: rustbucket_search, search_text, search_symbols, rustbucket_outline, and rustbucket_metrics.',
   'Use rustbucket_cpp_index, rustbucket_cpp_search, rustbucket_cpp_symbols, and rustbucket_cpp_diff for the native C++ hot path. The local Rust brain can scan, review, plan, search, and generate without a hosted model.',
@@ -1101,6 +1629,7 @@ async function main() {
     : `${SYSTEM}${contextInstruction}`;
   let finalText = '';
   let modelIndex = 0;
+  let gateRuns = 0;
   const deadline = Date.now() + MAX_RUNTIME_MS;
   try {
     for (let step = 0; ; step++) {
@@ -1145,6 +1674,75 @@ async function main() {
         .join('\n')
         .trim();
       if (!calls.length) {
+        if (changedThisTurn && !verifiedThisTurn && gateRuns < 2) {
+          gateRuns++;
+          post({
+            type: 'notice',
+            message:
+              'Verification gate: files changed without a passing build or test. Running verify_patch now.',
+          });
+          let verification = '';
+          post({
+            type: 'tool_use',
+            tool_name: 'verify_patch',
+            parameters: { build: true },
+          });
+          try {
+            verification = await executeTool('verify_patch', { build: true });
+          } catch (error) {
+            verification = `error: ${error && error.message ? error.message : error}`;
+          }
+          post({
+            type: 'tool_result',
+            output: truncate(verification),
+            artifacts: [],
+          });
+          let parsed = null;
+          try {
+            parsed = JSON.parse(verification);
+          } catch {
+            parsed = null;
+          }
+          if (!parsed || parsed.passed === false) {
+            verifiedThisTurn = false;
+            contents.push({
+              role: 'user',
+              parts: [
+                {
+                  text: `Automatic verification gate failed. Fix the reported problems, then run verify_patch again. Do not deliver unverified or placeholder code.
+
+${verification}`,
+                },
+              ],
+            });
+            continue;
+          }
+          verifiedThisTurn = true;
+          contents.push({
+            role: 'user',
+            parts: [
+              {
+                text: `Automatic verification gate passed. Summarize the changed files and the checks that ran.
+
+${verification}`,
+              },
+            ],
+          });
+          continue;
+        }
+        if (changedThisTurn && !verifiedThisTurn && gateRuns >= 2) {
+          post({
+            type: 'notice',
+            message:
+              'Verification still failed after two automatic checks. The final answer is marked unverified.',
+          });
+          finalText = `Warning: the verification gate did not pass. Treat these changes as unverified until the build or test failure is fixed.\n\n${
+            text ||
+            finalText ||
+            'Rustbucket finished without a written summary.'
+          }`;
+          break;
+        }
         finalText =
           text || finalText || 'Rustbucket finished without a written summary.';
         break;
