@@ -25,6 +25,14 @@ object ArtifactParser {
         runCatching { File(workspace, ".gemini/artifacts.jsonl").delete() }
     }
 
+    fun parseArtifacts(value: JSONArray?, workspace: File): List<Attachment> {
+        if (value == null || value.length() == 0) return emptyList()
+        val root = runCatching { workspace.canonicalFile }.getOrNull() ?: return emptyList()
+        return (0 until value.length()).mapNotNull { index ->
+            attachment(value.optJSONObject(index) ?: return@mapNotNull null, root)
+        }
+    }
+
     fun parse(output: String?, workspace: File): List<Attachment> {
         if (output.isNullOrBlank() || !output.contains(MARKER)) return emptyList()
         val root = runCatching { workspace.canonicalFile }.getOrNull() ?: return emptyList()

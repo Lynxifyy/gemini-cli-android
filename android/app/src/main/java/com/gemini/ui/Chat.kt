@@ -382,7 +382,7 @@ fun ChatScreen(
                     )
                 } else if (mode == "rustbucket") {
                     Text(
-                        "Rustbucket mode runs only the Rustbucket agent, not Gemini CLI. It can edit files, run checks, and see attached images.",
+                        "Rustbucket is standalone: 81 tools, fast code search, web research, automatic model fallback, and C# for 2D/3D work. It never starts Gemini CLI.",
                         color = p.sub,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp),
@@ -397,6 +397,7 @@ fun ChatScreen(
                         Icons.Outlined.Build to "Audit this workspace and fix the highest-impact bug",
                         Icons.Outlined.Search to "Review this project and explain the risky parts",
                         Icons.Outlined.PlayArrow to "Run the tests and fix any failures",
+                        Icons.Outlined.Build to "Build a small 3D scene in C# and show the files",
                     )
                 } else {
                     listOf(

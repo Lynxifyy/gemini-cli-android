@@ -1,5 +1,7 @@
 package dev.geminicli.android
 
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,6 +41,23 @@ class ArtifactParserTest {
         assertEquals(listOf("report.txt"), parsed.map { it.name })
         ArtifactParser.clearWorkspace(root)
         assertTrue(ArtifactParser.parseWorkspace(root).isEmpty())
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun parsesArtifactsAttachedToToolResults() {
+        val root = File.createTempFile("artifact-event", "").apply { delete(); mkdirs() }
+        File(root, "preview.png").writeBytes(byteArrayOf(1, 2, 3))
+        val array = JSONArray().put(
+            JSONObject()
+                .put("kind", "image")
+                .put("path", "preview.png")
+                .put("name", "preview.png"),
+        )
+        val parsed = ArtifactParser.parseArtifacts(array, root)
+        assertEquals(1, parsed.size)
+        assertTrue(parsed.first().isImage)
+        assertEquals("preview.png", parsed.first().name)
         root.deleteRecursively()
     }
 

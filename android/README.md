@@ -11,7 +11,8 @@ ADB session is needed after installation.
   first-run setup wizard for model and tool approval.
 - Chat, Task, and Rustbucket modes. Task mode runs the CLI with tools enabled
   and a task-completion prompt. Rustbucket mode runs Rustbucket's own direct
-  model agent with a warm black-orange theme, workspace tools, and image input.
+  model agent with a warm black-orange theme, 81 workspace/research tools,
+  automatic model fallback, a ranked code index, and image input.
 - Model picker with the real Gemini CLI models (`auto`, Gemini 3.5 Flash, Gemini
   3.1 Pro, Gemini 3.5 Flash Lite, Gemma 4) and a custom model ID field.
   Rustbucket mode has its own Flash, Pro, and Lite choices.
@@ -22,10 +23,12 @@ ADB session is needed after installation.
 - Google sign-in with optional Google Drive app-data chat backup, and GitHub App
   user authorization (personal access token fallback) for repository workspace
   download/push tools.
-- Rustbucket: an autonomous coding agent with two paths. `rustbucket assist`
-  runs a separate Gemini CLI task, while Rustbucket mode in the app runs
-  Rustbucket's own direct model loop and never starts the CLI. A native scanner
-  remains available for fast reviews and workspace maps.
+- Rustbucket: a standalone autonomous coding agent. `rustbucket assist` runs the
+  native Rust audit, while Rustbucket mode in the app runs Rustbucket's own
+  direct model loop and never starts the CLI. Rustbucket Search indexes the
+  workspace for ranked search, symbols, outlines, and metrics; 81 tools cover
+  editing, git, tests, web research, archives, C#/Unity/Godot/MonoGame, shaders,
+  and Android project inspection.
 - Live task sidebar for agent tools, live question cards, generated-file cards
   with preview/download actions, and in-app file previews.
 - Repository picker with search, private-repo badges, safe ZIP extraction, and
@@ -50,7 +53,7 @@ MainActivity (Java)
        - serves a token-gated /chat SSE endpoint on 127.0.0.1
   -> chat-worker.js (Chat/Task) or rustbucket-chat-worker.js (Rustbucket)
        - Chat/Task: one headless Gemini CLI turn with stream-json output
-       - Rustbucket: direct model tool loop with workspace tools and image input
+       - Rustbucket: direct model tool loop, 81 tools, model fallback, and image input
   -> ChatClient (Kotlin)
        - streams events into the Compose UI
 ```

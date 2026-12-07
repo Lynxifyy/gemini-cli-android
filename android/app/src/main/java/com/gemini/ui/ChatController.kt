@@ -269,7 +269,10 @@ class ChatController(
                 val output = listOf("output", "result", "content")
                     .mapNotNull { key -> event.opt(key)?.takeUnless { it == JSONObject.NULL } }
                     .firstOrNull()
-                val artifacts = ArtifactParser.strings(output)
+                val artifacts = ArtifactParser.parseArtifacts(
+                    event.optJSONArray("artifacts"),
+                    workspace,
+                ) + ArtifactParser.strings(output)
                     .flatMap { ArtifactParser.parse(it, workspace) } +
                     ArtifactParser.parseWorkspace(workspace)
                 if (artifacts.isNotEmpty()) {
@@ -278,6 +281,10 @@ class ChatController(
                 } else {
                     setStatus(turn, "Processing result", "", holdMs = 1200)
                 }
+            }
+            "notice" -> {
+                val message = event.optString("message")
+                if (message.isNotBlank()) setStatus(turn, message, "", holdMs = 1800)
             }
             "error" -> {
                 val message = event.optString("message")

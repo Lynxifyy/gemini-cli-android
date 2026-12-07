@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.7.0 (2026-12-07)
+
+### Added
+
+- Rustbucket Search: an in-process ranked code index with token postings, phrase
+  boosting, symbol lookup, outlines, metrics, TODO scanning, and workspace-wide
+  replace. It avoids walking the tree on every query.
+- 72 new Rustbucket tools (81 total), covering file and multi-file edits, line
+  edits, formatting/linting, tests/builds, git, Rustbucket Search, web research,
+  HTTP/downloads, JSON/CSV, ZIP/tar, hashing/diffs/base64, runtime diagnostics,
+  ports/DNS, C# project generation, Unity/Godot/MonoGame scripts, shaders, glTF,
+  benchmarking, APK/manifest inspection, and Gradle/npm/cargo/python/make tasks.
+- Automatic model fallback for Rustbucket: if the selected model is busy, out of
+  quota, unavailable, or returns a retryable 5xx, Rustbucket switches to the
+  next model (Flash, Flash Lite, Pro) instead of failing the turn.
+- C# is now the automatic target for 2D/3D requests, with project and script
+  generators for Unity, Godot, MonoGame, HLSL/GLSL/ShaderLab, and glTF scenes.
+
+### Fixed
+
+- `show_file` artifacts are now attached directly to the `tool_result` event and
+  parsed by the UI, in addition to the workspace artifact log. This fixes
+  generated files/images that did not appear when the log was missing, stale, or
+  written by a different tool path.
+- Rustbucket no longer routes `rustbucket assist` through Gemini CLI. The
+  command now runs the native Rust audit, and Rustbucket mode sets its agent
+  guard so nested CLI delegation is impossible.
+- Model quota/demand errors now produce an actionable message listing the models
+  Rustbucket tried instead of a raw upstream error.
+
 ## 1.6.3 (2026-12-07)
 
 ### Added

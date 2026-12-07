@@ -11,6 +11,7 @@ const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { createToolkit } = require('./rustbucket-tools.js');
 
 const data = workerData || {};
 const WORKSPACE = path.resolve(data.workspace || process.cwd());
@@ -18,6 +19,24 @@ const API_KEY = String(data.apiKey || process.env.GEMINI_API_KEY || '');
 const MODEL = normalizeModel(data.model);
 const MAX_STEPS = 10;
 const MAX_TOOL_CHARS = 60_000;
+const FALLBACK_MODELS = [
+  'gemini-3.5-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-pro-preview',
+];
+const MODEL_CHAIN = [
+  ...new Set(
+    [
+      MODEL,
+      ...(Array.isArray(data.fallbackModels)
+        ? data.fallbackModels
+        : FALLBACK_MODELS),
+    ]
+      .map((item) => String(item || '').trim())
+      .filter(Boolean),
+  ),
+];
+const pendingArtifacts = [];
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
 const SKIP = new Set([
   '.git',
@@ -101,6 +120,7 @@ function recordArtifact(absolute) {
     path.join(meta, 'artifacts.jsonl'),
     `${JSON.stringify(record)}\n`,
   );
+  pendingArtifacts.push(record);
   return record;
 }
 
@@ -241,7 +261,19 @@ function updateTask(args) {
   return `task ${name}: ${progress}% ${status}`;
 }
 
+const toolkit = createToolkit({
+  workspace: WORKSPACE,
+  inside,
+  truncate,
+  recordArtifact,
+  runShell,
+  runRustbucket,
+  updateTask,
+  data,
+});
+
 async function executeTool(name, args) {
+  if (toolkit.has(name)) return toolkit.execute(name, args);
   const input = args && typeof args === 'object' ? args : {};
   switch (name) {
     case 'list_files': {
@@ -293,7 +325,7 @@ async function executeTool(name, args) {
   }
 }
 
-const TOOLS = [
+const BASE_TOOLS = [
   {
     name: 'list_files',
     description:
@@ -397,20 +429,24 @@ const TOOLS = [
   },
 ];
 
+const TOOLS = BASE_TOOLS.concat(toolkit.tools);
+
 const SYSTEM = [
-  'You are Rustbucket, a native Rust-powered autonomous coding agent running directly on Android.',
-  'You are not Gemini CLI and you must not ask for or use Gemini CLI. Work with the tools provided.',
+  'You are Rustbucket, a standalone autonomous coding and research agent running directly on Android.',
+  'You do not use Gemini CLI and you must not ask for or use it. Work with the tools provided.',
   'Inspect the workspace before editing. Make focused changes, run the relevant checks, and verify the result.',
-  'Use list_files and read_file to understand code, write_file to edit, run_shell for tests/builds, and the rustbucket_* tools for native scans and safe fixes.',
+  'Use list_files, read_file, search_text, and rustbucket_symbols to understand code; write_file, search_replace, and the edit tools to change it; run_tests/run_build for verification.',
+  'Use web_search and web_fetch for research. Use csharp_project/unity_script/godot_project/monogame_project for 2D or 3D work.',
+  'Rustbucket Search is your fast code index: rustbucket_search, search_text, search_symbols, rustbucket_outline, and rustbucket_metrics.',
   'Call show_file for every generated file or image the user should see. Use update_task for multi-step work.',
   'Do not claim a check passed unless you actually ran it. Finish with a concise summary of changed files and checks.',
 ].join(' ');
 
-function requestModel(contents) {
+function requestModel(contents, model, system) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({
       contents,
-      systemInstruction: { parts: [{ text: SYSTEM }] },
+      systemInstruction: { parts: [{ text: system || SYSTEM }] },
       tools: [{ functionDeclarations: TOOLS }],
       toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
       generationConfig: { temperature: 0.15, maxOutputTokens: 8192 },
@@ -421,7 +457,7 @@ function requestModel(contents) {
     let url;
     try {
       url = new URL(
-        `/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`,
+        `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
         base,
       );
     } catch (error) {
@@ -467,7 +503,10 @@ function requestModel(contents) {
             const message =
               (parsed.error && (parsed.error.message || parsed.error.status)) ||
               `HTTP ${response.statusCode}`;
-            reject(new Error(`Rustbucket model error: ${message}`));
+            const error = new Error(`Rustbucket model error: ${message}`);
+            error.status = response.statusCode;
+            error.body = raw;
+            reject(error);
             return;
           }
           resolve(parsed);
@@ -512,11 +551,38 @@ function imagePart(attachment) {
   }
 }
 
+function isFallbackError(error) {
+  const status = Number(error && error.status) || 0;
+  if (status === 401 || status === 403) return false;
+  const message = String((error && error.message) || error || '');
+  return (
+    status === 404 ||
+    status === 408 ||
+    status === 429 ||
+    status >= 500 ||
+    /high demand|quota|resource_exhausted|overloaded|not found|no quota|limit:\s*0|unsupported model|not available|temporarily/i.test(
+      message,
+    )
+  );
+}
+
+function friendlyError(error) {
+  const message = String(
+    (error && error.message) || error || 'Rustbucket failed.',
+  );
+  if (
+    /high demand|quota|resource_exhausted|overloaded|limit:\s*0|\b429\b|\b503\b/i.test(
+      message,
+    )
+  ) {
+    return `Rustbucket could not get a model response after trying ${MODEL_CHAIN.join(', ')}. The API key has no available quota, or every model is busy. Choose another model in the model menu or add a paid API key in Settings → API key.`;
+  }
+  return message;
+}
+
 async function main() {
   if (!API_KEY) {
-    fail(
-      'Rustbucket mode needs a Gemini API key. Add one in Settings → API key.',
-    );
+    fail('Rustbucket needs a model API key. Add one in Settings → API key.');
     return;
   }
   const contents = [];
@@ -538,9 +604,38 @@ async function main() {
   }
   contents.push({ role: 'user', parts: userParts });
 
+  const gameRequest =
+    /\b(2d|3d|game|unity|godot|monogame|shader|sprite|mesh|gltf)\b/i.test(
+      String(data.prompt || ''),
+    );
+  const system = gameRequest
+    ? `${SYSTEM} This request is 2D or 3D work: use the C# tools (csharp_project, unity_script, godot_project, monogame_project, shader_file) instead of inventing another stack.`
+    : SYSTEM;
   let finalText = '';
+  let modelIndex = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const response = await requestModel(contents);
+    let response;
+    let lastError;
+    for (let attempt = modelIndex; attempt < MODEL_CHAIN.length; attempt++) {
+      try {
+        response = await requestModel(contents, MODEL_CHAIN[attempt], system);
+        modelIndex = attempt;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (!isFallbackError(error) || attempt === MODEL_CHAIN.length - 1)
+          throw error;
+        note(
+          `[rustbucket] ${MODEL_CHAIN[attempt]} unavailable: ${error.message}`,
+        );
+        post({
+          type: 'notice',
+          message: `Rustbucket switched to ${MODEL_CHAIN[attempt + 1]} because ${MODEL_CHAIN[attempt]} was unavailable.`,
+        });
+      }
+    }
+    if (!response)
+      throw lastError || new Error('Rustbucket could not reach a model.');
     const blocked =
       response.promptFeedback && response.promptFeedback.blockReason;
     if (blocked) throw new Error(`Rustbucket request blocked: ${blocked}`);
@@ -566,13 +661,18 @@ async function main() {
       const name = String(call.name || 'tool');
       const args = call.args && typeof call.args === 'object' ? call.args : {};
       post({ type: 'tool_use', tool_name: name, parameters: args });
+      const artifactStart = pendingArtifacts.length;
       let output;
       try {
         output = truncate(await executeTool(name, args));
       } catch (error) {
         output = `error: ${error && error.message ? error.message : error}`;
       }
-      post({ type: 'tool_result', output });
+      post({
+        type: 'tool_result',
+        output,
+        artifacts: pendingArtifacts.slice(artifactStart),
+      });
       responses.push({
         functionResponse: { name, response: { result: output } },
       });
@@ -589,8 +689,9 @@ async function main() {
 process.env.GEMINI_WORKSPACE = WORKSPACE;
 process.env.AGENT_CWD = WORKSPACE;
 process.env.PWD = WORKSPACE;
+process.env.RUSTBUCKET_ACTIVE = '1';
 
 main().catch((error) => {
   note(`[rustbucket] ${error && error.stack ? error.stack : error}`);
-  fail(error && error.message ? error.message : String(error));
+  fail(friendlyError(error));
 });

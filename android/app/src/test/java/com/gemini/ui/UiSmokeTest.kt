@@ -86,7 +86,7 @@ class UiSmokeTest {
         compose.setContent { GeminiApp(actions) }
         compose.onNodeWithText("Rustbucket").performClick()
         compose.onNodeWithText(
-            "Rustbucket mode runs only the Rustbucket agent, not Gemini CLI. It can edit files, run checks, and see attached images.",
+            "Rustbucket is standalone: 81 tools, fast code search, web research, automatic model fallback, and C# for 2D/3D work. It never starts Gemini CLI.",
         ).assertExists()
         compose.waitForIdle()
         val context = RuntimeEnvironment.getApplication()

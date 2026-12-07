@@ -289,12 +289,11 @@ object ToolEnvironment {
               exit 2
             fi
             case "${'$'}1" in
-              ""|help|-h|--help|scan|review|fix|task|version|credit)
+              ""|help|-h|--help|scan|review|fix|assist|task|version|credit)
                 exec "${'$'}BIN/rustbucket-native" "${'$'}@"
                 ;;
             esac
-            export AGENT_CWD="${'$'}(pwd)"
-            exec "${'$'}BIN/node" "${'$'}BIN/rustbucket-agent.cjs" "${'$'}@"
+            exec "${'$'}BIN/rustbucket-native" "${'$'}@"
             """.trimIndent() + "\n",
         )
         writeScript(

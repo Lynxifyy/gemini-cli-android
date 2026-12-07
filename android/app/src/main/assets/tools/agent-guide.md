@@ -113,16 +113,15 @@ changes the result and you cannot infer the answer from the workspace.
 
 ## Rustbucket
 
-Rustbucket is an autonomous coding agent. `rustbucket assist --task "..."` starts a separate
-Gemini CLI task that inspects the workspace, edits files, runs commands and tests, fixes failures,
-and reports the verification it performed. The native binary remains available for fast scans.
-The app's Rustbucket mode runs Rustbucket's own direct model agent and does not start the Gemini CLI.
+Rustbucket is an autonomous coding agent. `rustbucket assist --task "..."` runs Rustbucket's native
+workspace audit: it scans, reviews, optionally runs checks, and writes a report. The app's
+Rustbucket mode runs Rustbucket's own direct model agent and does not start the Gemini CLI.
 
 ```sh
 rustbucket scan
 rustbucket review
-rustbucket assist --task "fix the failing build"
-rustbucket assist --task "add tests and verify the change"
+rustbucket assist --task "audit the workspace" --run-checks
+rustbucket assist --task "audit and fix whitespace" --fix
 rustbucket task --name "Rustbucket audit" --progress 100 --status done
 ```
 
