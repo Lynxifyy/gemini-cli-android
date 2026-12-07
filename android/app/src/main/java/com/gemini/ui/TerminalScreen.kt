@@ -141,7 +141,7 @@ fun TerminalScreen(back: () -> Unit, actions: UiActions) {
             }
             IconButton({
                 if (history.isNotEmpty()) {
-                    historyAt = (historyAt - 1).coerceAtLeast(0)
+                    historyAt = if (historyAt < 0) history.lastIndex else (historyAt - 1).coerceAtLeast(0)
                     input = history[historyAt]
                 }
             }, enabled = history.isNotEmpty()) {

@@ -38,6 +38,7 @@ fun SetupWizard(actions: UiActions, onDone: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     var model by remember { mutableStateOf(SettingsStore.model(context)) }
     var approval by remember { mutableStateOf(SettingsStore.approvalMode(context)) }
+    var language by remember { mutableStateOf(SettingsStore.language(context)) }
 
     Box(
         Modifier.fillMaxSize().pageBg(p, true).systemBarsPadding(),
@@ -59,25 +60,33 @@ fun SetupWizard(actions: UiActions, onDone: () -> Unit) {
                 label = "setup",
             ) { current ->
                 when (current) {
-                    0 -> SignInStep(
-                        actions,
+                    0 -> LanguageStep(
+                        language,
+                        onLanguage = {
+                            language = it
+                            SettingsStore.setLanguage(context, it)
+                        },
                         onNext = { step = 1 },
                     )
-                    1 -> ModelStep(
+                    1 -> SignInStep(
+                        actions,
+                        onNext = { step = 2 },
+                    )
+                    2 -> ModelStep(
                         model,
                         onModel = {
                             model = it
                             SettingsStore.setModel(context, it)
                         },
-                        onNext = { step = 2 },
+                        onNext = { step = 3 },
                     )
-                    2 -> ApprovalStep(
+                    3 -> ApprovalStep(
                         approval,
                         onApproval = {
                             approval = it
                             SettingsStore.setApprovalMode(context, it)
                         },
-                        onNext = { step = 3 },
+                        onNext = { step = 4 },
                     )
                     else -> FinishedStep {
                         SettingsStore.setSetupComplete(context, true)
@@ -92,7 +101,7 @@ fun SetupWizard(actions: UiActions, onDone: () -> Unit) {
 @Composable
 private fun WizardDots(step: Int) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        repeat(4) { index ->
+        repeat(5) { index ->
             val active = index <= step
             Box(
                 Modifier
@@ -103,6 +112,40 @@ private fun WizardDots(step: Int) {
                         if (active) LocalPal.current.accent else LocalPal.current.chip,
                     ),
             )
+        }
+    }
+}
+
+@Composable
+private fun LanguageStep(language: String, onLanguage: (String) -> Unit, onNext: () -> Unit) {
+    val p = LocalPal.current
+    val options = listOf(
+        "en" to ("English" to "Default language"),
+        "es" to ("Español" to "Interfaz en español"),
+        "fr" to ("Français" to "Interface en français"),
+        "de" to ("Deutsch" to "Deutsche Oberfläche"),
+        "ja" to ("日本語" to "日本語のインターフェース"),
+        "zh" to ("中文" to "中文界面"),
+    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Choose your language", color = p.text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "You can change this later in Settings.",
+            color = p.sub,
+            fontSize = 14.sp,
+            modifier = Modifier.padding(top = 6.dp, bottom = 18.dp),
+        )
+        options.forEach { (id, pair) ->
+            SelectRow(
+                title = pair.first,
+                subtitle = pair.second,
+                selected = language == id,
+                onClick = { onLanguage(id) },
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        Button(onNext, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp)) {
+            Text("Continue")
         }
     }
 }

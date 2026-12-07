@@ -322,13 +322,27 @@ class GoogleAuthActivity : Activity() {
         }
         val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (connection.responseCode !in 200..299) {
-            throw IllegalStateException("Google token exchange failed (${connection.responseCode})")
+            throw IllegalStateException(
+                "Google token exchange failed (${connection.responseCode}): $response",
+            )
         }
         return response
     }
 
     private fun finishWithError(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        val lower = message.lowercase()
+        val friendly = when {
+            lower.contains("access_denied") || lower.contains("403") ->
+                "Google blocked this sign-in. Add this Gmail address as a Test user in Google Cloud Console → OAuth consent screen, or publish the app. Then try again."
+            lower.contains("invalid_client") ->
+                "The Google OAuth client ID or redirect URI does not match this build."
+            lower.contains("redirect_uri_mismatch") ->
+                "The redirect URI is not registered for this OAuth client. Check the Android and web client settings."
+            lower.contains("network") || lower.contains("timeout") ->
+                "Google sign-in could not reach the network. Check the connection and try again."
+            else -> message
+        }
+        Toast.makeText(this, friendly, Toast.LENGTH_LONG).show()
         setResult(RESULT_CANCELED)
         finish()
     }

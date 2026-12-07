@@ -16,6 +16,7 @@ const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const { SearchIndex } = require('./rustbucket-search.js');
+const { registerExtraTools } = require('./rustbucket-extra-tools.js');
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const SKIP = new Set([
@@ -1236,6 +1237,17 @@ function createToolkit(ctx) {
   handle('python_task', (a) => shell(`python3 ${a.args}`));
   add('make_task', 'Run a make target.', { target: { type: 'STRING' } });
   handle('make_task', (a) => shell(`make ${a.target || ''}`));
+
+  registerExtraTools({
+    add,
+    handle,
+    abs,
+    write,
+    json,
+    text,
+    root,
+    requestText,
+  });
 
   return {
     tools,

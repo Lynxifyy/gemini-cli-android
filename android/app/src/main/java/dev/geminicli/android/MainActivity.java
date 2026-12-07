@@ -204,6 +204,8 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 new File(project, "rustbucket-chat-worker.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-tools.js",
                 new File(project, "rustbucket-tools.js"));
+        copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-extra-tools.js",
+                new File(project, "rustbucket-extra-tools.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-search.js",
                 new File(project, "rustbucket-search.js"));
         copyAssetFile(getAssets(), PROJECT_ASSET + "/rustbucket-media.js",
@@ -218,6 +220,7 @@ public class MainActivity extends ComponentActivity implements UiActions {
                 && isFile(new File(project, "chat-worker.js"), 1000)
                 && isFile(new File(project, "rustbucket-chat-worker.js"), 1000)
                 && isFile(new File(project, "rustbucket-tools.js"), 1000)
+                && isFile(new File(project, "rustbucket-extra-tools.js"), 1000)
                 && isFile(new File(project, "rustbucket-search.js"), 1000)
                 && isFile(new File(project, "rustbucket-media.js"), 1000)
                 && isFile(new File(project, "bundle/gemini.js"), 1000);

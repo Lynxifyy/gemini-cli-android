@@ -145,4 +145,33 @@ object SettingsStore {
     fun setActiveWorkspace(context: Context, value: String) {
         prefs(context).edit().putString("activeWorkspace", value).apply()
     }
+
+    /** UI language tag. English is the source language; other tags are stored for the picker. */
+    fun language(context: Context): String =
+        prefs(context).getString("language", "en") ?: "en"
+
+    fun setLanguage(context: Context, value: String) {
+        prefs(context).edit().putString("language", value).apply()
+    }
+
+    fun helpImprove(context: Context): Boolean =
+        prefs(context).getBoolean("helpImprove", true)
+
+    fun setHelpImprove(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("helpImprove", value).apply()
+    }
+
+    fun rustbucketLocalFirst(context: Context): Boolean =
+        prefs(context).getBoolean("rustbucketLocalFirst", true)
+
+    fun setRustbucketLocalFirst(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("rustbucketLocalFirst", value).apply()
+    }
+
+    fun rustbucketSubagents(context: Context): Boolean =
+        prefs(context).getBoolean("rustbucketSubagents", true)
+
+    fun setRustbucketSubagents(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean("rustbucketSubagents", value).apply()
+    }
 }

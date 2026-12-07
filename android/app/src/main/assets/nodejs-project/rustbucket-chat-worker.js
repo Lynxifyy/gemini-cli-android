@@ -296,6 +296,11 @@ function localIntent(task) {
     .trim()
     .toLowerCase();
   if (!text) return false;
+  const needsHosted =
+    /\b(implement|refactor|rewrite|edit|patch|commit|push|pull request|run (?:the )?(?:tests?|build)|create (?:a |an |the )?|build (?:a |an |the )|make (?:a |an |the )|add (?:a )?(?:feature|tool|screen)|scene|3d|2d|unity|godot)\b/.test(
+      text,
+    );
+  if (data.localFirst !== false && !needsHosted) return true;
   return (
     /^(?:please\s+)?(?:scan|audit|review|status|overview|summar|metrics?|todo|fixme|plan|next steps?|task list|search|find|locate|where|explain|outline|show|list|tree|files?|fix whitespace|clean whitespace|local brain|offline|hello|hi|thanks)\b/.test(
       text,
@@ -306,6 +311,10 @@ function localIntent(task) {
     /\b(rate limit|offline|local brain|without (?:an? )?(?:api|model)|no api key)\b/.test(
       text,
     ) ||
+    /\b(discord|github|google sign|sign in|verification|access_denied|subagents?|deep reasoning|static analysis|wouldn'?t work|would not work|100% accuracy)\b/.test(
+      text,
+    ) ||
+    /^(?:what|how|why|when|where|who|can|does|is|are|should|do)\b/.test(text) ||
     /^(?:please\s+)?(?:create|generate|make|draw)\s+(?:an?\s+)?(?:image|picture|chart|video|animation)\b/.test(
       text,
     )
@@ -406,6 +415,20 @@ async function executeTool(name, args) {
       return truncate(await runRustbucket('scan'));
     case 'rustbucket_review':
       return truncate(await runRustbucket('review'));
+    case 'rustbucket_deep': {
+      const task = String(input.task || input.prompt || 'deep static review');
+      return truncate(await runRustbucket('deep', ['--task', task]));
+    }
+    case 'rustbucket_subagents': {
+      const task = String(
+        input.task || input.prompt || 'review this workspace',
+      );
+      const [rust, cpp] = await Promise.all([
+        runRustbucket('subagents', ['--task', task]),
+        runCpp('subagents'),
+      ]);
+      return truncate(`${rust}\n\n${cpp}`);
+    }
     case 'rustbucket_fix':
       return truncate(await runRustbucket('fix'));
     case 'rustbucket_cpp_index':
@@ -534,6 +557,28 @@ const BASE_TOOLS = [
     parameters: { type: 'OBJECT', properties: {} },
   },
   {
+    name: 'rustbucket_deep',
+    description:
+      'Run Rustbucket deep local reasoning: runtime-shape analysis, bug hypotheses, and proving checks. No hosted model required.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        task: { type: 'STRING', description: 'What to reason about.' },
+      },
+    },
+  },
+  {
+    name: 'rustbucket_subagents',
+    description:
+      'Spawn up to 20 local sub-agents (10 Rust + 10 C++) for parallel bug, security, performance, test, build, data, docs, and review analysis.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        task: { type: 'STRING', description: 'Goal for the sub-agents.' },
+      },
+    },
+  },
+  {
     name: 'rustbucket_fix',
     description: 'Run the native Rustbucket safe whitespace fixes.',
     parameters: { type: 'OBJECT', properties: {} },
@@ -606,6 +651,7 @@ const SYSTEM = [
   'Use web_search and web_fetch for research. Use csharp_project/unity_script/godot_project/monogame_project for 2D or 3D work.',
   'Rustbucket Search is your fast code index: rustbucket_search, search_text, search_symbols, rustbucket_outline, and rustbucket_metrics.',
   'Use rustbucket_cpp_index, rustbucket_cpp_search, rustbucket_cpp_symbols, and rustbucket_cpp_diff for the native C++ hot path. The local Rust brain can scan, review, plan, search, and generate without a hosted model.',
+  'Use rustbucket_deep for deep local reasoning and rustbucket_subagents for 20 parallel reviewers. Use the rb_* tools for text, files, images, chat, GitHub, and static analysis; they run locally and do not need a hosted model.',
   'Write complete files, not fragments. For long files, write the first complete chunk with write_file and append the remaining complete chunks with append_file. Never leave placeholders or truncated code.',
   'Create real media with create_image, create_chart, and create_video. Call show_file for every generated file, image, chart, or video the user should see.',
   'Continue working through as many tool calls as the task needs. Do not stop early or invent a tool-call limit; finish the task, verify it, then answer.',
@@ -848,10 +894,21 @@ async function localAnswer(task, reason = '') {
     post({ type: 'result', status: 'success' });
     return;
   }
-  const local = await runNativeBrain(task, {
-    runChecks: wantsChecks(task),
-    applyFix: wantsApplyFix(task),
-  });
+  const deepWanted =
+    /\b(deep|reason|static|bug|review|audit|wouldn'?t work|would not work|game|app|100%|accuracy)\b/i.test(
+      task,
+    );
+  const local = deepWanted
+    ? {
+        answer: await runRustbucket('deep', ['--task', String(task)]),
+        plan: [],
+        findings: [],
+        matches: [],
+      }
+    : await runNativeBrain(task, {
+        runChecks: wantsChecks(task),
+        applyFix: wantsApplyFix(task),
+      });
   let answer = String((local && local.answer) || '').trim();
   if (!answer) {
     answer =

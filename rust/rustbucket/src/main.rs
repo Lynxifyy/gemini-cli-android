@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 const VERSION: &str = "0.2.0";
 const SKIP: &[&str] = &[
@@ -678,11 +678,223 @@ fn generate_template_for(task: &str) -> Option<&'static str> {
     }
 }
 
+fn knowledge_answer(task: &str) -> Option<String> {
+    let lower = task.to_lowercase();
+    if lower.contains("discord")
+        && (lower.contains("time")
+            || lower.contains("timestamp")
+            || lower.contains("symbol")
+            || lower.contains("emoji")
+            || lower.contains("schedule")
+            || lower.contains("event"))
+    {
+        return Some(
+            "Discord does not have one special \"chat symbol\" for time. Use a timestamp or an emoji, then post it in the channel.\n\n\
+**Best option: Discord timestamp**\n\
+Type this in any message:\n\
+```\n\
+<t:1765101600:F>\n\
+```\n\
+`1765101600` is a Unix timestamp in seconds. `F` shows the full date and time in each reader's own timezone. Other styles: `t` short time, `T` long time, `d` short date, `D` long date, `R` relative (for example \"in 2 hours\").\n\n\
+Get the number with:\n\
+```sh\n\
+date +%s\n\
+```\n\
+or use an online Unix timestamp converter. Example: `<t:1765101600:F>` becomes a full date/time for everyone.\n\n\
+**Simple emoji option**\n\
+Use ⏰ before the time, for example: `⏰ Game night at 8 PM`. Other useful symbols: 📅 date, 🕒 time, 🔔 reminder, 📌 pinned info.\n\n\
+**If you want Discord to notify everyone**\n\
+1. Make sure you have permission to mention everyone.\n\
+2. Type `@everyone` or `@here` only when it is appropriate.\n\
+3. Put the timestamp next to it: `@everyone game night <t:1765101600:F>`.\n\n\
+**If this is a scheduled event**\n\
+Open the server, choose Events, create an event, set the start time, and invite the channel. Discord will show the event time in each member's timezone.\n\n\
+**If you are building a bot**\n\
+Send the same `<t:...>` text through the Discord API. Do not use a self-bot. Use a bot token or webhook and set `allowed_mentions` carefully."
+                .into(),
+        );
+    }
+    if lower.contains("google") && (lower.contains("403") || lower.contains("access_denied") || lower.contains("verification") || lower.contains("sign in")) {
+        return Some(
+            "That Google error is an OAuth consent-screen block, not a Rustbucket bug. Google is saying the app is still in Testing and the signed-in account is not an approved test user.\n\n\
+Fix it in the Google Cloud project that owns the OAuth client:\n\
+1. Open Google Cloud Console → APIs & Services → OAuth consent screen.\n\
+2. Add the Gmail address as a Test user, or publish the app to Production.\n\
+3. If the app uses sensitive scopes (for example Drive app-data), complete Google verification before Production.\n\
+4. Wait a few minutes, then sign out of Google in the app and sign in again.\n\n\
+The app can still be used without Google. GitHub sign-in, local chats, Rustbucket, and repository tools do not need Google."
+                .into(),
+        );
+    }
+    if lower.contains("github") && (lower.contains("token") || lower.contains("pat") || lower.contains("app")) {
+        return Some(
+            "Rustbucket can use a GitHub personal access token or the GitHub App session already stored by the Android app. The token is passed to the worker as `GITHUB_TOKEN`; it is never printed in tool output.\n\n\
+For a fine-grained PAT, grant only the repositories you need and these permissions: Contents (read/write), Pull requests (read/write), Issues (read/write), Actions (read), Metadata (read).\n\
+Then use tools such as `rb_github_repos`, `rb_github_file`, `rb_github_put_file`, `rb_github_create_branch`, `rb_github_create_pr`, `rb_github_pulls`, `rb_github_commits`, `rb_github_workflows`, and `rb_github_releases`.\n\n\
+If GitHub is not connected, open Settings → GitHub and sign in with the GitHub App or paste a PAT."
+                .into(),
+        );
+    }
+    None
+}
+
+fn deep_findings(files: &[FileInfo]) -> Vec<String> {
+    let patterns = [
+        ("!!", "Kotlin non-null assertion can crash at runtime"),
+        ("lateinit", "lateinit must be initialized before use"),
+        ("GlobalScope", "GlobalScope can leak work past the screen lifecycle"),
+        ("runBlocking", "runBlocking on the main thread can freeze the UI"),
+        ("Dispatchers.Main", "main-thread dispatcher: check blocking work"),
+        ("innerHTML", "HTML sink: sanitize untrusted input"),
+        ("dangerouslySetInnerHTML", "React HTML sink: sanitize untrusted input"),
+        ("document.write", "document.write can break rendering and enable XSS"),
+        ("JSON.parse(", "unguarded JSON.parse can throw"),
+        ("catch {}", "empty catch hides failures"),
+        ("catch (", "catch block: verify it does not swallow the error"),
+        ("unwrap()", "Rust panic risk on a fallible value"),
+        ("expect(", "Rust panic risk on a fallible value"),
+        ("unsafe {", "Rust unsafe block needs a safety argument"),
+        ("strcpy(", "C++ buffer overflow risk"),
+        ("sprintf(", "C++ buffer overflow risk"),
+        ("gets(", "C++ unsafe input function"),
+        ("memcpy(", "C++ memory copy: verify destination size"),
+        ("new ", "C++ raw allocation: verify ownership"),
+        ("delete ", "C++ manual delete: verify ownership and double-free"),
+        ("setOnClickListener", "Android click listener: check lifecycle and duplicate registration"),
+        ("LaunchedEffect", "Compose effect: check keys and cancellation"),
+        ("remember {", "Compose state: check whether it should be remembered"),
+        ("allowBackup", "Android backup setting may expose app data"),
+        ("usesCleartextTraffic", "Android cleartext traffic may expose data"),
+        ("exported=\"true\"", "Android exported component needs permission protection"),
+    ];
+    let mut out = Vec::new();
+    for file in files {
+        let Some(text) = &file.text else { continue };
+        let extension = ext(&file.path);
+        if !is_textual(&extension) {
+            continue;
+        }
+        for (number, line) in text.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with('#') {
+                continue;
+            }
+            for (needle, label) in patterns {
+                if line.contains(needle) {
+                    out.push(format!(
+                        "{}:{}: {}: `{}`",
+                        file.rel,
+                        number + 1,
+                        label,
+                        trimmed.chars().take(160).collect::<String>()
+                    ));
+                    if out.len() >= 300 {
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn runtime_model(files: &[FileInfo]) -> String {
+    let mut has_android = false;
+    let mut has_unity = false;
+    let mut has_godot = false;
+    let mut has_web = false;
+    let mut has_rust = false;
+    let mut has_cpp = false;
+    for file in files {
+        let rel = file.rel.to_lowercase();
+        has_android |= rel.contains("androidmanifest") || rel.ends_with(".kt") || rel.ends_with(".java");
+        has_unity |= rel.ends_with(".unity") || rel.contains("projectsettings") || rel.ends_with(".cs");
+        has_godot |= rel.ends_with("project.godot") || rel.ends_with(".gd");
+        has_web |= rel.ends_with(".html") || rel.ends_with(".js") || rel.ends_with(".ts");
+        has_rust |= rel.ends_with(".rs");
+        has_cpp |= rel.ends_with(".cpp") || rel.ends_with(".cc") || rel.ends_with(".hpp");
+    }
+    let mut kinds = Vec::new();
+    if has_android { kinds.push("Android/Kotlin/Java app"); }
+    if has_unity { kinds.push("Unity/C# game"); }
+    if has_godot { kinds.push("Godot game"); }
+    if has_web { kinds.push("web app"); }
+    if has_rust { kinds.push("Rust program"); }
+    if has_cpp { kinds.push("C++ program"); }
+    if kinds.is_empty() { "plain text or unknown project".into() } else { kinds.join(" + ") }
+}
+
+fn deep_review(root: &Path, task: &str) -> String {
+    let files = scan(root);
+    let findings = findings(&files);
+    let deep = deep_findings(&files);
+    let model = runtime_model(&files);
+    let lower = task.to_lowercase();
+    let mut out = String::from("Rustbucket deep reasoning\n\n");
+    out.push_str(&format!("Focus: {}\n\n", task));
+    out.push_str("1. What I inspected\n");
+    out.push_str(&format!(
+        "   - {} files, {} lines, {} symbols.\n",
+        files.len(),
+        files.iter().map(|f| f.lines).sum::<usize>(),
+        metrics(&files).3
+    ));
+    out.push_str(&format!("   - Runtime shape: {}.\n\n", model));
+    out.push_str("2. How this would run\n");
+    if lower.contains("game") && !model.contains("game") {
+        out.push_str("   - You asked whether this works as a game, but I do not see a Unity, Godot, or game-loop project here. A plain app/UI codebase will not become a playable game just by running it. You need a game engine, a scene, a render/update loop, input, and assets. That is the first blocker.\n");
+    } else if lower.contains("app") && !model.contains("Android") && !model.contains("web") {
+        out.push_str("   - You asked whether this works as an app, but I do not see an Android manifest, Compose/Android entry point, or web entry point. Running the files as-is will not produce an installable app.\n");
+    } else {
+        out.push_str(&format!(
+            "   - The files match a {} project. The first thing to verify is the real entry point and build command, not the folder name.\n",
+            model
+        ));
+    }
+    out.push_str("   - I do not claim runtime proof from reading alone. I mark each issue as a hypothesis until a build, test, or device run confirms it.\n\n");
+    out.push_str("3. Highest-confidence bug hypotheses\n");
+    if deep.is_empty() && findings.is_empty() {
+        out.push_str("   - No high-signal pattern matched. That is not proof of correctness; it means the next step is a build/test run and a targeted review of state, lifecycle, and error handling.\n");
+    } else {
+        for item in deep.iter().take(30) {
+            out.push_str(&format!("   - {}\n", item));
+        }
+        for item in findings.iter().take(10) {
+            out.push_str(&format!("   - {}\n", item));
+        }
+    }
+    out.push_str("\n4. Checks that would prove or disprove this\n");
+    let commands = command_for(root);
+    if commands.is_empty() {
+        out.push_str("   - No standard build command was detected. Add or identify the real entry point first.\n");
+    } else {
+        for command in commands {
+            out.push_str(&format!("   - `{}`\n", command));
+        }
+    }
+    out.push_str("\n5. Recommended next action\n");
+    out.push_str("   - Fix the highest-risk item first, rerun the build/test command, and only then broaden the change. Do not rewrite the project to hide a runtime mismatch.\n");
+    out
+}
+
 fn brain_answer(root: &Path, task: &str) -> String {
     let files = scan(root);
     let lower = task.to_lowercase();
     let findings = findings(&files);
     let todo = todos(&files, 20);
+    if let Some(answer) = knowledge_answer(task) {
+        return answer;
+    }
+    if lower.contains("deep")
+        || lower.contains("reason")
+        || lower.contains("static")
+        || lower.contains("100%")
+        || lower.contains("accuracy")
+        || lower.contains("wouldn't work")
+        || lower.contains("would not work")
+    {
+        return deep_review(root, task);
+    }
     if lower.contains("scan")
         || lower.contains("audit")
         || lower.contains("overview")
@@ -971,6 +1183,59 @@ fn generate(root: &Path, template: &str, path: &str, name: &str) -> String {
     }
 }
 
+fn subagents(root: &Path, task: &str) -> String {
+    let roles = [
+        "bug hunter: find runtime failures, null/panic paths, and wrong assumptions",
+        "security: find injection, secret, permission, and data-exposure risks",
+        "performance: find hot loops, blocking work, and memory growth",
+        "concurrency: find races, leaks, cancellation gaps, and lifecycle bugs",
+        "api contracts: check callers, return types, and error handling",
+        "tests: identify missing or weak coverage for the changed behavior",
+        "build: check entry points, manifests, dependencies, and toolchain mismatch",
+        "data integrity: check parsing, persistence, migrations, and edge cases",
+        "architecture: check coupling, duplicate logic, and layering",
+        "reviewer: challenge every claim and list the smallest proving step",
+    ];
+    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("rustbucket"));
+    let mut children = Vec::new();
+    for role in roles {
+        let child = Command::new(&exe)
+            .arg("deep")
+            .arg("--task")
+            .arg(format!("{} Sub-agent focus: {}", task, role))
+            .arg("--workspace")
+            .arg(root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(child) = child {
+            children.push((role, child));
+        }
+    }
+    let mut out = format!(
+        "Rustbucket Rust sub-agents: {}/10 spawned for `{}`.\n",
+        children.len(),
+        task
+    );
+    for (role, child) in children {
+        match child.wait_with_output() {
+            Ok(output) => {
+                let body = String::from_utf8_lossy(&output.stdout);
+                let trimmed = body.trim();
+                out.push_str(&format!(
+                    "\n## {} (exit {})\n{}\n",
+                    role,
+                    output.status.code().unwrap_or(-1),
+                    trimmed.chars().take(1600).collect::<String>()
+                ));
+            }
+            Err(error) => out.push_str(&format!("\n## {} failed: {}\n", role, error)),
+        }
+    }
+    out
+}
+
 fn main() {
     let root = workspace();
     let command = env::args().nth(1).unwrap_or_else(|| "help".into());
@@ -1105,6 +1370,14 @@ fn main() {
             } else {
                 println!("{}", brain_answer(&root, &task));
             }
+        }
+        "deep" => {
+            let task = arg("--task").unwrap_or_else(|| "deep static review".into());
+            println!("{}", deep_review(&root, &task));
+        }
+        "subagents" => {
+            let task = arg("--task").unwrap_or_else(|| "review this workspace".into());
+            println!("{}", subagents(&root, &task));
         }
         "plan" => {
             let task = arg("--task").unwrap_or_default();

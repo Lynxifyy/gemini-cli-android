@@ -137,7 +137,7 @@ rustbucket plan --task "fix the failing tests"
 rustbucket generate --template rust-cli --path generated/demo --name Demo
 ```
 
-In the app it has 88 tools, no step cap (a 45-minute wall-clock deadline applies), complete-file
+In the app it has 260 tools, no step cap (a 45-minute wall-clock deadline applies), complete-file
 writes with `append_file` chunking, and media tools: `create_image`, `create_chart`, and
 `create_video`. `create_video` uses ffmpeg for MP4/WebM when available and writes an uncompressed
 AVI plus animated GIF preview otherwise. When the hosted model is missing or rate-limited,

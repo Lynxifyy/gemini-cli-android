@@ -106,6 +106,9 @@ class UiSmokeTest {
     fun firstRunWizardCanBeSkipped() {
         SettingsStore.setSetupComplete(RuntimeEnvironment.getApplication(), false)
         compose.setContent { GeminiApp(actions) }
+        compose.onNodeWithText("Choose your language").assertExists()
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Welcome to Gemini").assertExists()
         compose.onNodeWithText("Skip for now").performScrollTo().performClick()
         compose.waitForIdle()

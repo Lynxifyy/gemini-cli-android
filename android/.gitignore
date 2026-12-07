@@ -10,3 +10,5 @@ keystore.properties
 *.keystore
 .cxx/
 app/.cxx/
+
+.kotlin/

@@ -470,6 +470,8 @@ function handleChat(req, res) {
           mode,
           workspace,
           githubToken,
+          localFirst: body.localFirst !== false,
+          subagents: body.subagents !== false,
           attachments,
           history,
           rustbucket,

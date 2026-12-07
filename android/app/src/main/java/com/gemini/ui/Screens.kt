@@ -343,6 +343,7 @@ private fun approvalLabel(id: String): String = when (id) {
 @Composable
 fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions) {
     val context = LocalContext.current
+    var help by remember { mutableStateOf(SettingsStore.helpImprove(context)) }
     val key = SettingsStore.apiKey(context)
     val model = SettingsStore.model(context)
     val approval = SettingsStore.approvalMode(context)
@@ -352,10 +353,12 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
         }
         Head("General")
         Nav(Icons.Outlined.Palette, "Appearance", "Theme and animations") { go("appearance") }
+        Nav(Icons.Outlined.Language, "Language", languageName(SettingsStore.language(context))) { go("language") }
         Nav(Icons.Outlined.Memory, "Model", modelName(model)) { go("model") }
         Nav(Icons.Outlined.Folder, "Workspace files", "Files Gemini can read and edit") { go("workspace") }
         Nav(Icons.Outlined.Terminal, "Shell & tools", "TMPDIR, PATH and diagnostics") { go("shell") }
         Nav(Icons.Outlined.Terminal, "Terminal", "Advanced command runner") { go("terminal") }
+        Nav(Icons.Outlined.SmartToy, "Rustbucket", "Local brain, sub-agents and fallback") { go("rustbucket") }
         Nav(Icons.Outlined.Lock, "Privacy & safety") { go("privacy") }
         Head("CLI")
         Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") { go("backend") }
@@ -370,6 +373,15 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
         }
         Nav(Icons.Outlined.Shield, "Tool approval", approvalLabel(approval)) { go("approval") }
         Head("About")
+        ToggleRow(
+            Icons.Outlined.VolunteerActivism,
+            "Help improve Gemini",
+            "Share anonymous crash reports and feature usage",
+            help,
+        ) {
+            help = it
+            SettingsStore.setHelpImprove(context, it)
+        }
         Nav(Icons.Outlined.Info, "About & licences") { go("about") }
         Nav(Icons.Outlined.RestartAlt, "Restart app") { actions.restartApp() }
         Nav(Icons.Outlined.PowerSettingsNew, "Exit") { actions.exitApp() }
@@ -919,6 +931,84 @@ fun WorkspaceScreen(back: () -> Unit, actions: UiActions) {
                 }) { Icon(Icons.Outlined.DeleteOutline, "Delete file", tint = p.sub) }
             }
         }
+    }
+}
+
+private fun languageName(tag: String): String = when (tag) {
+    "es" -> "Español"
+    "fr" -> "Français"
+    "de" -> "Deutsch"
+    "ja" -> "日本語"
+    "zh" -> "中文"
+    else -> "English"
+}
+
+@Composable
+fun LanguageScreen(back: () -> Unit) {
+    val context = LocalContext.current
+    var current by remember { mutableStateOf(SettingsStore.language(context)) }
+    Page("Language", back) {
+        Text(
+            "Choose the language for setup and interface labels. English is the complete source language.",
+            color = LocalPal.current.sub,
+            fontSize = 13.sp,
+        )
+        listOf(
+            "en" to "English", "es" to "Español", "fr" to "Français",
+            "de" to "Deutsch", "ja" to "日本語", "zh" to "中文",
+        ).forEach { (id, label) ->
+            Nav(
+                if (current == id) Icons.Outlined.CheckCircle else Icons.Outlined.Circle,
+                label,
+                if (current == id) "Selected" else null,
+            ) {
+                current = id
+                SettingsStore.setLanguage(context, id)
+            }
+        }
+    }
+}
+
+@Composable
+fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
+    val context = LocalContext.current
+    var localFirst by remember { mutableStateOf(SettingsStore.rustbucketLocalFirst(context)) }
+    var subagents by remember { mutableStateOf(SettingsStore.rustbucketSubagents(context)) }
+    Page("Rustbucket", back) {
+        val p = LocalPal.current
+        Text(
+            "Rustbucket is the on-device agent. It uses the local Rust + C++ brain first and only asks a hosted model when a task needs one.",
+            color = p.sub,
+            fontSize = 13.sp,
+        )
+        Head("Brain")
+        ToggleRow(
+            Icons.Outlined.OfflineBolt,
+            "Local-first answers",
+            "Answer questions, reviews and bug hunts without a hosted model",
+            localFirst,
+        ) {
+            localFirst = it
+            SettingsStore.setRustbucketLocalFirst(context, it)
+        }
+        ToggleRow(
+            Icons.Outlined.Hub,
+            "Sub-agents",
+            "Use 10 Rust + 10 C++ parallel reviewers for deep checks",
+            subagents,
+        ) {
+            subagents = it
+            SettingsStore.setRustbucketSubagents(context, it)
+        }
+        Head("Tools")
+        Nav(Icons.Outlined.Terminal, "Terminal", "Run commands in the workspace") { go("terminal") }
+        Nav(Icons.Outlined.Storage, "Backend", "Loopback runtime status") { go("backend") }
+        Head("Fallback")
+        Text(
+            "If the hosted model is rate-limited or unavailable, Rustbucket keeps the local answer and marks the turn as local. No retry loop.",
+            color = p.sub,
+            fontSize = 13.sp,
+        )
     }
 }
 

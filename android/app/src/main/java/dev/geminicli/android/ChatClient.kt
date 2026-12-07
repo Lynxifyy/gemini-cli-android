@@ -68,6 +68,8 @@ class ChatClient(private val context: Context) {
                 }
                 GithubStore.token(context).takeIf { it.isNotBlank() }
                     ?.let { put("githubToken", it) }
+                put("localFirst", SettingsStore.rustbucketLocalFirst(context))
+                put("subagents", SettingsStore.rustbucketSubagents(context))
             }
             OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use {
                 it.write(payload.toString())

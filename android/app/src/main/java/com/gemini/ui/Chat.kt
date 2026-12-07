@@ -270,7 +270,7 @@ fun UserBox(t: Turn) {
 }
 
 @Composable
-fun LiveStatus(t: Turn) {
+fun LiveStatus(t: Turn, mode: String = "chat") {
     val p = LocalPal.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(t.statusStartedAt) {
@@ -281,7 +281,8 @@ fun LiveStatus(t: Turn) {
     }
     val seconds = ((now - t.statusStartedAt) / 1000).coerceAtLeast(0)
     val elapsed = if (seconds >= 2) " · ${seconds}s" else ""
-    StatusText(t.status + elapsed + "…")
+    if (mode == "rustbucket") RustbucketStatus(t.status + elapsed + "…")
+    else StatusText(t.status + elapsed + "…")
     if (t.statusDetail.isNotBlank()) {
         Text(
             t.statusDetail,
@@ -302,7 +303,8 @@ fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit, mode: Stri
                 Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(p.chip),
                 Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Build, "Rustbucket", tint = p.accent, modifier = Modifier.size(24.dp))
+                if (t.phase < 2 && MotionOn) RustbucketThinking(36.dp)
+                else Icon(Icons.Outlined.Build, "Rustbucket", tint = p.accent, modifier = Modifier.size(24.dp))
             }
         } else {
             Box(Modifier.size(40.dp), Alignment.Center) {
@@ -312,7 +314,7 @@ fun GeminiBox(t: Turn, actions: UiActions, onRetry: (String) -> Unit, mode: Stri
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(top = 8.dp)) {
             if (t.phase < 2) {
-                LiveStatus(t)
+                LiveStatus(t, mode)
                 if (t.text.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     MarkdownText(t.text, color = p.text, onLink = actions::webPreview)
@@ -390,7 +392,7 @@ fun ChatScreen(
                     )
                 } else if (mode == "rustbucket") {
                     Text(
-                        "Rustbucket is standalone: 88 tools, a local Rust + C++ brain, fast code search, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
+                        "Rustbucket is standalone: 260 tools, a local Rust + C++ brain, fast code search, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
                         color = p.sub,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp),

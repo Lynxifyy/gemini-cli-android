@@ -125,6 +125,80 @@ fun Avatar(actions: UiActions, onAccount: () -> Unit) {
     }
 }
 
+private data class OverviewStats(
+    val root: String,
+    val files: Int,
+    val bytes: Long,
+    val languages: List<Pair<String, Int>>,
+    val recent: List<String>,
+    val branch: String,
+)
+
+@Composable
+private fun RustbucketOverviewDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    var stats by remember { mutableStateOf<OverviewStats?>(null) }
+    LaunchedEffect(Unit) {
+        stats = withContext(Dispatchers.IO) {
+            val root = dev.geminicli.android.WorkspaceFiles.root(context)
+            val skip = setOf(".git", ".gemini", "node_modules", "build", ".gradle", "target", ".idea")
+            val counts = HashMap<String, Int>()
+            var files = 0
+            var bytes = 0L
+            val recent = ArrayList<Pair<Long, String>>()
+            if (root.isDirectory) {
+                root.walkTopDown().onEnter { it == root || it.name !in skip }.filter { it.isFile }.take(8000).forEach { file ->
+                    files++
+                    bytes += file.length()
+                    val ext = file.extension.lowercase().ifBlank { "none" }
+                    counts[ext] = (counts[ext] ?: 0) + 1
+                    recent += file.lastModified() to file.relativeTo(root).path
+                }
+            }
+            val branch = runCatching {
+                java.io.File(root, ".git/HEAD").readText().trim().removePrefix("ref: refs/heads/")
+            }.getOrDefault("not a git repository")
+            OverviewStats(
+                root.absolutePath,
+                files,
+                bytes,
+                counts.entries.sortedByDescending { it.value }.take(8).map { it.key to it.value },
+                recent.sortedByDescending { it.first }.take(8).map { it.second },
+                branch,
+            )
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Rustbucket overview") },
+        text = {
+            val value = stats
+            if (value == null) {
+                Text("Reading the workspace…", color = LocalPal.current.sub)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(value.root, color = LocalPal.current.sub, fontSize = 12.sp)
+                    Text("Branch: ${value.branch}", color = LocalPal.current.text, fontSize = 13.sp)
+                    Text("${value.files} files · ${value.bytes / 1024} KB", color = LocalPal.current.text, fontSize = 13.sp)
+                    if (value.languages.isNotEmpty()) {
+                        Text(
+                            value.languages.joinToString(" · ") { "${it.first} ${it.second}" },
+                            color = LocalPal.current.sub,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    if (value.recent.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text("Recently changed", color = LocalPal.current.text, fontSize = 13.sp)
+                        value.recent.forEach { Text(it, color = LocalPal.current.sub, fontSize = 12.sp) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
+}
+
 @Composable
 fun RailBtn(i: ImageVector, sel: Boolean, click: () -> Unit) {
     val p = LocalPal.current
@@ -142,6 +216,7 @@ private fun AppMenu(
     onNewChat: () -> Unit,
     onClear: () -> Unit,
     onSettings: () -> Unit,
+    onTerminal: () -> Unit,
     actions: UiActions,
 ) {
     val p = LocalPal.current
@@ -170,6 +245,11 @@ private fun AppMenu(
                 { Text("Clear chat") },
                 { onClear(); open = false },
                 leadingIcon = { Icon(Icons.Outlined.DeleteSweep, null) },
+            )
+            DropdownMenuItem(
+                { Text("Open terminal") },
+                { onTerminal(); open = false },
+                leadingIcon = { Icon(Icons.Outlined.Terminal, null) },
             )
             DropdownMenuItem(
                 { Text("Settings") },
@@ -221,6 +301,7 @@ fun GeminiApp(actions: UiActions) {
         val scope = rememberCoroutineScope()
         val chat = remember { ChatController(context, scope) }
         var setupDone by remember { mutableStateOf(SettingsStore.setupComplete(context)) }
+        var overviewOpen by remember { mutableStateOf(false) }
 
         LaunchedEffect(chatMode) {
             if (chatMode == "rustbucket" && RustbucketModels.none { it.id == modelId }) {
@@ -321,8 +402,8 @@ fun GeminiApp(actions: UiActions) {
         val backToSettings: () -> Unit = { route = "settings" }
         val settingsRoutes = remember {
             setOf(
-                "appearance", "model", "apiKey", "account", "github", "approval", "privacy",
-                "workspace", "shell", "terminal", "backend", "about",
+                "appearance", "language", "model", "apiKey", "account", "github", "approval",
+                "privacy", "workspace", "shell", "terminal", "rustbucket", "backend", "about",
             )
         }
         BackHandler(enabled = route != "chat") {
@@ -332,6 +413,7 @@ fun GeminiApp(actions: UiActions) {
             SetupWizard(actions) { setupDone = true }
             return@GeminiTheme
         }
+        if (overviewOpen) RustbucketOverviewDialog { overviewOpen = false }
         val content: @Composable () -> Unit = {
             when (route) {
                 "chat" -> ChatScreen(
@@ -384,6 +466,8 @@ fun GeminiApp(actions: UiActions) {
                     { anim = it; SettingsStore.setMotion(context, it); MotionOn = it },
                     backToSettings,
                 )
+                "language" -> LanguageScreen(backToSettings)
+                "rustbucket" -> RustbucketSettingsScreen(backToSettings) { route = it }
                 "model" -> ModelSettingsScreen(backToSettings)
                 "apiKey" -> ApiKeyScreen(backToSettings)
                 "account" -> AccountScreen(backToSettings, actions)
@@ -424,6 +508,11 @@ fun GeminiApp(actions: UiActions) {
                             Arrangement.End,
                             CenterVertically,
                         ) {
+                            if (chatMode == "rustbucket") {
+                                IconButton({ overviewOpen = true }) {
+                                    Icon(Icons.Outlined.Analytics, "Rustbucket overview", tint = p.accent)
+                                }
+                            }
                             Avatar(actions) { route = "account" }
                             Spacer(Modifier.width(8.dp))
                             AppMenu(
@@ -431,6 +520,7 @@ fun GeminiApp(actions: UiActions) {
                                 ::newChat,
                                 { chat.newChat(turns); turns.clear(); draft = ""; refreshHistory() },
                                 { route = "settings" },
+                                { route = "terminal" },
                                 actions,
                             )
                         }
@@ -449,7 +539,7 @@ fun GeminiApp(actions: UiActions) {
                             ) {
                                 GeminiStar(28.dp)
                                 Spacer(Modifier.width(12.dp))
-                                Text("Gemini", fontSize = 22.sp, color = p.text)
+                                Text(if (chatMode == "rustbucket") "Rustbucket" else "Gemini", fontSize = 22.sp, color = p.text)
                             }
                             (dests + Dest("settings", "Settings", Icons.Outlined.Settings))
                                 .forEach { d ->
@@ -473,19 +563,37 @@ fun GeminiApp(actions: UiActions) {
                             IconButton({ sc.launch { ds.open() } }) {
                                 Icon(Icons.Outlined.Menu, null, tint = p.text)
                             }
-                            Text("Gemini", fontSize = 20.sp, color = p.text)
+                            Text(if (chatMode == "rustbucket") "Rustbucket" else "Gemini", fontSize = 20.sp, color = p.text)
                             Spacer(Modifier.weight(1f))
+                            if (chatMode == "rustbucket") {
+                                IconButton({ overviewOpen = true }) {
+                                    Icon(Icons.Outlined.Analytics, "Rustbucket overview", tint = p.accent)
+                                }
+                            }
                             Avatar(actions) { route = "account" }
                             AppMenu(
                                 turns,
                                 ::newChat,
                                 { chat.newChat(turns); turns.clear(); draft = ""; refreshHistory() },
                                 { route = "settings" },
+                                { route = "terminal" },
                                 actions,
                             )
                             Spacer(Modifier.width(8.dp))
                         }
                         Box(Modifier.weight(1f)) { content() }
+                        if (dests.any { it.route == route }) {
+                            NavigationBar(containerColor = p.input, tonalElevation = 0.dp) {
+                                dests.take(5).forEach { d ->
+                                    NavigationBarItem(
+                                        selected = route == d.route,
+                                        onClick = { nav(d.route) },
+                                        icon = { Icon(d.icon, d.label) },
+                                        label = { Text(d.label, fontSize = 10.sp) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.10.0 (2026-12-03)
+
+### Added
+
+- Rustbucket now ships 260 tools, including 188 local `rb_*` tools for text,
+  files, images, chat, GitHub, and static analysis. All of them run on-device.
+- A local-first answer path: questions, reviews, audits, and bug hunts are
+  answered by the Rust/C++ brain before any hosted model call. The setting can
+  be turned off in Settings → Rustbucket.
+- Rustbucket overview dialog in the top bar: workspace root, git branch, file
+  count, size, languages, and recently changed files.
+- Settings → Rustbucket with local-first and sub-agent controls.
+- Settings → Language and a language step in the first-run wizard.
+- Bottom navigation on phones and an "Open terminal" item in the app menu.
+- "Help improve Gemini" toggle in Settings.
+
+### Fixed
+
+- Rustbucket no longer answers a Discord or general question with a workspace
+  summary; known knowledge questions are answered directly and locally.
+- Google sign-in errors now explain blocked access, test users, client ID, and
+  redirect URI problems instead of showing a raw OAuth code.
+- Terminal command history now starts at the newest command.
+- Rustbucket mode shows its own animated gear and status instead of Gemini
+  branding.
+- The terminal web UI menu now covers navigation, copy/paste, text size, and
+  settings.
+- The website is cleaner: simpler navigation, calmer surfaces, readable
+  typography, and a responsive layout.
+
 ## 1.9.0 (2026-12-07)
 
 ### Added

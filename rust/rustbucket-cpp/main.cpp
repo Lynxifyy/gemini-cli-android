@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <map>
 #include <set>
@@ -281,6 +282,70 @@ static std::string diff_files(const fs::path &a, const fs::path &b) {
     return out.str();
 }
 
+static std::string subagent(const std::vector<File> &files, const std::string &role) {
+    std::ostringstream out;
+    out << role << ": ";
+    if (role == "index") {
+        out << summary(files);
+    } else if (role == "symbols") {
+        std::size_t count = 0;
+        for (const auto &file : files) count += symbols(file.text).size();
+        out << count << " symbols across " << files.size() << " files.";
+    } else if (role == "search") {
+        auto hits = search(files, "TODO error unsafe panic", 20);
+        out << hits.size() << " high-signal matches.";
+        for (const auto &hit : hits) out << "\n  " << hit.path << ":" << hit.line << ": " << hit.snippet;
+    } else if (role == "security") {
+        static const std::vector<std::string> needles = {
+            "password", "api_key", "secret", "token", "eval(", "exec(", "system(", "strcpy(", "gets("};
+        std::size_t count = 0;
+        for (const auto &file : files) {
+            const std::string body = lower(file.text);
+            for (const auto &needle : needles) if (body.find(needle) != std::string::npos) count++;
+        }
+        out << count << " security-pattern hits; verify assignments before treating them as secrets.";
+    } else if (role == "performance") {
+        std::vector<std::pair<std::size_t, std::string>> large;
+        for (const auto &file : files) large.emplace_back(file.text.size(), file.rel);
+        std::sort(large.rbegin(), large.rend());
+        out << "largest files:";
+        for (std::size_t i = 0; i < std::min<std::size_t>(5, large.size()); i++)
+            out << "\n  " << large[i].second << " (" << large[i].first << " bytes)";
+    } else if (role == "tests") {
+        std::size_t tests = 0;
+        for (const auto &file : files) if (lower(file.rel).find("test") != std::string::npos) tests++;
+        out << tests << " test files for " << files.size() << " files.";
+    } else if (role == "docs") {
+        std::size_t docs = 0;
+        for (const auto &file : files) if (extension(file.path) == "md") docs++;
+        out << docs << " Markdown documents.";
+    } else if (role == "build") {
+        std::size_t manifests = 0;
+        for (const auto &file : files) {
+            const std::string name = lower(file.path.filename().string());
+            if (name == "package.json" || name == "cargo.toml" || name == "build.gradle" ||
+                name == "androidmanifest.xml" || name == "makefile" || name == "cmakelists.txt")
+                manifests++;
+        }
+        out << manifests << " build/manifest files.";
+    } else if (role == "data") {
+        std::size_t json = 0;
+        for (const auto &file : files) if (extension(file.path) == "json") json++;
+        out << json << " JSON data files; check parse failures and schema drift.";
+    } else if (role == "review") {
+        std::size_t findings = 0;
+        for (const auto &file : files) {
+            const std::string body = lower(file.text);
+            for (const auto &needle : {"unwrap(", "expect(", "!!", "lateinit", "catch {}", "innerhtml"})
+                if (body.find(needle) != std::string::npos) findings++;
+        }
+        out << findings << " risky-pattern hits; confirm each with a build or test.";
+    } else {
+        out << "workspace scanned.";
+    }
+    return out.str();
+}
+
 int main(int argc, char **argv) {
     const std::string command = argc > 1 ? argv[1] : "help";
     const std::string workspace = arg_value(argc, argv, "--workspace");
@@ -349,7 +414,24 @@ int main(int argc, char **argv) {
         for (const auto &token : tokens(arg_value(argc, argv, "--text"))) std::cout << token << "\n";
         return 0;
     }
-    std::cout << "rustbucket-cpp 0.1.0\n"
+    if (command == "subagents") {
+        const auto files = scan(root);
+        const std::vector<std::string> roles = {
+            "index", "symbols", "search", "security", "performance",
+            "tests", "docs", "build", "data", "review"};
+        std::vector<std::future<std::string>> jobs;
+        for (const auto &role : roles) {
+            jobs.push_back(std::async(std::launch::async, [&files, role] {
+                return subagent(files, role);
+            }));
+        }
+        std::cout << "Rustbucket C++ sub-agents: " << jobs.size() << "/10 spawned.\n";
+        for (std::size_t i = 0; i < jobs.size(); i++) {
+            std::cout << "\n## " << roles[i] << "\n" << jobs[i].get() << "\n";
+        }
+        return 0;
+    }
+    std::cout << "rustbucket-cpp 0.2.0\n"
               << "usage:\n"
               << "  rustbucket-cpp index [--workspace DIR] [--json]\n"
               << "  rustbucket-cpp search --query TEXT [--limit N] [--json]\n"

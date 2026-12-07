@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.geminicli.android.ArtifactParser
 import dev.geminicli.android.Attachment
+import dev.geminicli.android.Bolix
 import dev.geminicli.android.ChatClient
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ChatWorkspace
@@ -37,6 +38,7 @@ class ChatController(
     private var workspace: File? = null
     private var rateLimitEvent: RateLimit? = null
     private var job: Job? = null
+    private var titleOverride: String? = null
 
     init {
         beginNewChat()
@@ -56,6 +58,7 @@ class ChatController(
         chatId = ChatStore.newId()
         createdAt = System.currentTimeMillis()
         sessionId = null
+        titleOverride = null
         workspace = ChatWorkspace.prepare(context, chatId)
         SettingsStore.setActiveWorkspace(context, workspace?.absolutePath.orEmpty())
         RuntimeState.setCurrentChatId(chatId)
@@ -79,6 +82,7 @@ class ChatController(
         persist(turns)
         chatId = chat.id
         sessionId = chat.sessionId
+        titleOverride = chat.title
         createdAt = chat.createdAt
         workspace = usableWorkspace(chat.workspace) ?: ChatWorkspace.prepare(context, chat.id)
         SettingsStore.setActiveWorkspace(context, workspace?.absolutePath.orEmpty())
@@ -114,7 +118,10 @@ class ChatController(
             context,
             SavedChat(
                 id = id,
-                title = turns.first().q.trim().replace('\n', ' ').take(80),
+                title = titleOverride ?: Bolix.name(
+                    turns.first().q,
+                    turns.lastOrNull()?.text.orEmpty(),
+                ).also { titleOverride = it },
                 createdAt = createdAt,
                 updatedAt = now,
                 sessionId = sessionId,
