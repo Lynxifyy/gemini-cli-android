@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,6 +42,7 @@ import java.net.URL
 
 data class Dest(val route: String, val label: String, val icon: ImageVector)
 
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 private fun RemoteProfileImage(url: String) {
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) {
@@ -107,13 +109,13 @@ fun Avatar(actions: UiActions, onAccount: () -> Unit) {
                 DropdownMenuItem(
                     { Text("Sign out") },
                     { open = false; actions.signOut() },
-                    leadingIcon = { Icon(Icons.Outlined.Logout, null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
                 )
             } else {
                 DropdownMenuItem(
                     { Text("Sign in with Google") },
                     { open = false; actions.startGoogleSignIn() },
-                    leadingIcon = { Icon(Icons.Outlined.Login, null) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Login, null) },
                 )
                 DropdownMenuItem(
                     { Text("Google account settings") },

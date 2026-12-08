@@ -87,7 +87,7 @@ keep working offline with Rustbucket's local Rust + C++ brain.
 3. Verify the checksum:
 
    ```bash
-   sha256sum -c GeminiCLI-1.12.0.apk.sha256
+   sha256sum -c GeminiCLI-1.12.1.apk.sha256
    ```
 
 4. Install the APK. Android 7.0 (API 24) or newer is required.

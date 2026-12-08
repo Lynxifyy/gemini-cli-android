@@ -39,6 +39,7 @@ private fun attachmentSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 fun AttachmentCard(
     attachment: Attachment,
@@ -120,6 +121,7 @@ fun AttachmentCard(
     }
 }
 
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 fun GeneratedFiles(files: List<Attachment>, actions: dev.geminicli.android.UiActions) {
     val p = LocalPal.current

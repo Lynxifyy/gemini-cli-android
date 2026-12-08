@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -229,7 +230,7 @@ fun Composer(
                 { if (draft.isNotBlank()) onSend(draft) },
                 enabled = draft.isNotBlank(),
             ) {
-                Icon(Icons.Outlined.Send, "Send", tint = if (draft.isNotBlank()) p.text else p.sub)
+                Icon(Icons.AutoMirrored.Outlined.Send, "Send", tint = if (draft.isNotBlank()) p.text else p.sub)
             }
         }
         }

@@ -1,32 +1,14 @@
-## 1.12.0 (2026-12-03)
+# Changelog
 
-### Added
-
-- Rustbucket Reasoning Core: a local second brain for intent classification,
-  workspace retrieval, planning, complete code synthesis, conversation memory,
-  and self-verification. It runs without Gemini or an API key.
-- `ast_query` and `ast_diagnose` tools expose the real Tree-sitter syntax tree
-  for structural inspection and syntax checks.
-- Optional local neural brain: Settings → Rustbucket accepts an
-  OpenAI-compatible endpoint such as llama.cpp or Ollama on `127.0.0.1`.
-
-### Changed
-
-- Rustbucket mode no longer calls any hosted Gemini model. The hosted request
-  loop, model fallback chain, API-key gate, and Gemini model picker are removed
-  from this mode.
-- Rustbucket can explain, plan, generate complete code, and hold a conversation
-  from the local index, AST, and native Rust/C++ brain.
-- `rustbucket_deps` now includes the UI and native-bridge graph.
+## 1.12.1 (2026-12-03)
 
 ### Fixed
 
-- Generated Compose screens use the project's real package name.
-- Existing files are appended to instead of being overwritten unless the user
-  explicitly asks for a rewrite.
-- AST symbol lookup now reads the code intelligence `results` field correctly.
-
-# Changelog
+- The window light-navigation-bar attribute now lives in `values-v27`, so
+  Android 7.0–8.0 devices no longer receive an unsupported theme attribute.
+- Compose lint no longer reports false `produceState` assignment errors in the
+  profile, attachment, generated-file, and file-preview images.
+- Login, logout, and send icons use the AutoMirrored Material variants.
 
 ## 1.11.0 (2026-12-03)
 
@@ -306,3 +288,31 @@
 ## 1.3.0
 
 - Initial native Compose chat UI with on-device Gemini CLI runtime.
+
+## 1.12.0 (2026-12-03)
+
+### Added
+
+- Rustbucket Reasoning Core: a local second brain for intent classification,
+  workspace retrieval, planning, complete code synthesis, conversation memory,
+  and self-verification. It runs without Gemini or an API key.
+- `ast_query` and `ast_diagnose` tools expose the real Tree-sitter syntax tree
+  for structural inspection and syntax checks.
+- Optional local neural brain: Settings → Rustbucket accepts an
+  OpenAI-compatible endpoint such as llama.cpp or Ollama on `127.0.0.1`.
+
+### Changed
+
+- Rustbucket mode no longer calls any hosted Gemini model. The hosted request
+  loop, model fallback chain, API-key gate, and Gemini model picker are removed
+  from this mode.
+- Rustbucket can explain, plan, generate complete code, and hold a conversation
+  from the local index, AST, and native Rust/C++ brain.
+- `rustbucket_deps` now includes the UI and native-bridge graph.
+
+### Fixed
+
+- Generated Compose screens use the project's real package name.
+- Existing files are appended to instead of being overwritten unless the user
+  explicitly asks for a rewrite.
+- AST symbol lookup now reads the code intelligence `results` field correctly.

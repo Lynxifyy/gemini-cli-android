@@ -49,6 +49,7 @@ private fun previewKind(name: String): String {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 fun FilePreviewDialog(path: String, actions: UiActions) {
     val p = LocalPal.current
