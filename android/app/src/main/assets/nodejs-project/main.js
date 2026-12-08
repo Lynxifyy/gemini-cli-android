@@ -16,6 +16,7 @@ const os = require('node:os');
 const vm = require('node:vm');
 const { spawn } = require('node:child_process');
 const { Worker } = require('node:worker_threads');
+const { usesGemini, workerFor, modelFor } = require('./rustbucket-engine.js');
 const { Readable, Writable } = require('node:stream');
 const { File } = require('node:buffer');
 
@@ -458,25 +459,36 @@ function handleChat(req, res) {
         }
       }, 15000);
 
-      const workerFile =
-        mode === 'rustbucket' ? 'rustbucket-chat-worker.js' : 'chat-worker.js';
+      const useRustbucketModel = body.useModel !== false;
+      const localModelUrl =
+        typeof body.localModelUrl === 'string' ? body.localModelUrl.trim() : '';
+      const engine = {
+        mode,
+        apiKey,
+        useModel: useRustbucketModel,
+        localModelUrl,
+        model,
+      };
+      const workerFile = workerFor(engine);
+      const workerModel = modelFor(engine);
       const worker = new Worker(path.join(ROOT, workerFile), {
         workerData: {
           bundlePath: path.join(ROOT, 'bundle', 'gemini.js'),
           prompt,
           sessionId,
           apiKey,
-          model,
+          model: workerModel,
           approvalMode,
           mode,
           workspace,
           githubToken,
           localFirst: body.localFirst !== false,
-          localModelUrl: body.localModelUrl || '',
+          useModel: useRustbucketModel,
+          localModelUrl,
           subagents: body.subagents !== false,
           attachments,
           history,
-          rustbucket,
+          rustbucket: mode === 'rustbucket',
           geminiHome: CONFIG.geminiHome,
           home: CONFIG.home,
           tmp: CONFIG.tmp,

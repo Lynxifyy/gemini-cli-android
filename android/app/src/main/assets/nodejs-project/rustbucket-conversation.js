@@ -179,6 +179,19 @@ function isIdentity(text) {
   );
 }
 
+function isChatRequest(text) {
+  return (
+    /\b(?:can|could|will|would) you (?:chat|talk|have a conversation|understand me|hear me|listen)\b/.test(
+      text,
+    ) ||
+    /\b(?:let'?s|can we|i want to|i would like to)\s+(?:chat|talk)\b/.test(
+      text,
+    ) ||
+    /\b(?:talk to me|chat with me|speak to me|are you there)\b/.test(text) ||
+    /\b(?:are you|do you)\s+(?:chat|conversational|able to talk)\b/.test(text)
+  );
+}
+
 function metaMode(text) {
   if (
     /\b(?:what do you remember|what did i tell you|do you remember)\b/.test(
@@ -267,6 +280,7 @@ function conversationKind(task, history) {
   if (isApology(text)) return { kind: 'apology' };
   if (isThanks(text)) return { kind: 'thanks' };
   if (isMood(text)) return { kind: 'mood' };
+  if (isChatRequest(text)) return { kind: 'identity' };
   if (isIdentity(text)) return { kind: 'identity' };
   if (isMeta(text)) return { kind: 'meta', mode: metaMode(text) };
   if (isCorrection(text)) return { kind: 'correction' };
@@ -288,6 +302,9 @@ function identityReply(task, history) {
   }
   if (isMood(text)) {
     return `Running locally and ready${who}. I have the workspace index, the AST, and the native Rust/C++ brain available. What should I look at?`;
+  }
+  if (isChatRequest(text)) {
+    return `Yes${who}. I can hold a normal conversation and keep the thread. Ask me anything, or point me at code and I will inspect the real workspace.`;
   }
   if (/what can you do|what do you do|help/.test(text)) {
     return [
@@ -553,7 +570,7 @@ const DEFINITIONS = [
   ],
 ];
 
-function answerQuestion(task, history) {
+function directAnswer(task) {
   const text = lower(stripGreeting(task));
   if (/\b(?:what time|what'?s the time|current time)\b/.test(text)) {
     return `The device time is ${new Date().toLocaleTimeString()}.`;
@@ -587,6 +604,13 @@ function answerQuestion(task, history) {
               : left / right;
     if (Number.isFinite(value)) return `That is ${value}.`;
   }
+  return '';
+}
+
+function answerQuestion(task, history) {
+  const direct = directAnswer(task);
+  if (direct) return direct;
+  const text = lower(stripGreeting(task));
   if (/\b(?:can you|could you|will you|would you)\b/.test(text)) {
     return 'I can try. Tell me the file, symbol, or outcome you want, and I will work from the real workspace instead of guessing.';
   }
@@ -601,8 +625,11 @@ function answerQuestion(task, history) {
 }
 
 function isWorkspaceQuestion(task) {
-  return /\b(?:file|code|class|function|method|symbol|project|repo|repository|workspace|codebase|app|screen|button|activity|composable|crash|bug|error|build|test|fix|review|plan|search|find|where|explain|read|open|show|what does|how does|this project|this app)\b/.test(
-    lower(task),
+  const text = lower(task);
+  if (!text) return false;
+  if (filePaths(task).length) return true;
+  return /\b(?:file|code|class|function|method|symbol|project|repo|repository|workspace|codebase|this app|screen|button|activity|composable|crash|bug|error|build|test|kotlin|java|rust|python|javascript|typescript|compose|gradle|android|api|database|server|component|module|package|import|variable|string|array|list|object|interface|enum|annotation|layout|view|fragment|intent|adapter|viewmodel|coroutine|flow|room|retrofit|dependency|version|release|commit|branch|merge|diff|patch|todo|readme|manifest|source|line)\b/.test(
+    text,
   );
 }
 
@@ -634,7 +661,9 @@ module.exports = {
   preferenceReply,
   followupReply,
   answerQuestion,
+  directAnswer,
   isWorkspaceQuestion,
+  isChatRequest,
   isRefinement,
   lastTurn,
   lastPrompt,

@@ -17,7 +17,7 @@ if (data.tools) process.env.GEMINI_TOOLS_BIN = data.tools;
 if (data.workspace) process.env.GEMINI_WORKSPACE = data.workspace;
 if (data.githubToken) process.env.GITHUB_TOKEN = data.githubToken;
 if (data.rustbucket) process.env.RUSTBUCKET_ACTIVE = '1';
-if (data.model) process.env.GEMINI_MODEL = data.model;
+if (data.model && data.model !== 'auto') process.env.GEMINI_MODEL = data.model;
 const post = (stream, chunk) => {
   try {
     parentPort.postMessage({ stream, data: String(chunk) });
@@ -138,15 +138,21 @@ if (data.apiKey) {
 }
 
 if (data.workspace) {
+  // Worker threads cannot chdir, and the CLI resolves tools against cwd.
+  // Pin cwd to the selected workspace so writes never land in the app dir.
+  const workspace = data.workspace;
   try {
-    process.chdir(data.workspace);
-    process.env.PWD = process.cwd();
+    process.chdir(workspace);
   } catch {
-    /* keep default cwd */
+    /* worker threads reject chdir; the override below handles it */
   }
+  process.env.PWD = workspace;
+  process.env.GEMINI_WORKSPACE = workspace;
+  if (process.cwd() !== workspace) process.cwd = () => workspace;
 }
 
 const taskMode = data.mode === 'task';
+const rustbucketMode = data.mode === 'rustbucket';
 const androidTools = [
   'Android toolbelt: use tasklist for multi-step work (the app shows live progress).',
   'Use ask_question only when a choice changes the result; it blocks until the user answers.',
@@ -156,13 +162,40 @@ const androidTools = [
   'GitHub is connected when GITHUB_TOKEN is set. Use github status, repos, tree, branches, issues, prs, read, write, create-pr and push; never push without reviewing files.',
   'Rustbucket is an autonomous coding agent. Use `rustbucket assist --task "..."` for end-to-end coding work: it runs a Gemini CLI agent that inspects, edits, tests, and verifies the workspace. Use `rustbucket scan` only for a fast static map.',
   'If Rustbucket contributes to the answer, credit it explicitly in the final response (for example: "Rustbucket helped with ..."). Do not call Rustbucket from inside a Rustbucket run.',
+]
+  .filter(
+    (line) =>
+      !rustbucketMode ||
+      !/rustbucket assist|If Rustbucket contributes/.test(line),
+  )
+  .join(' ');
+const history = Array.isArray(data.history) ? data.history.slice(-8) : [];
+const historyText =
+  rustbucketMode && !data.sessionId
+    ? history
+        .map(
+          (turn) =>
+            `User: ${String(turn.prompt || '').slice(0, 2000)}\nAssistant: ${String(turn.answer || '').slice(0, 4000)}`,
+        )
+        .join('\n\n')
+    : '';
+const rustbucketPrompt = [
+  'You are Rustbucket, the autonomous coding agent inside Gemini CLI for Android.',
+  'You are a real conversational model. Answer greetings, questions, opinions, and follow-ups naturally.',
+  'Do not answer a normal chat message with a code search or a workspace profile. Search only when the user asks about code, files, the workspace, builds, tests, or changes.',
+  'Inspect before you edit. After editing, verify with the available build or test tools. Never claim a file changed or a test passed unless a tool result proves it.',
+  'Keep the thread. Use the conversation history below and do not repeat the same answer.',
+  'If a request is ambiguous, ask one focused question. If it is clear, act.',
+  'You are already Rustbucket. Never run the rustbucket CLI or delegate to another Rustbucket run.',
 ].join(' ');
 const prompt = taskMode
   ? `You are in Task mode. Complete the request end-to-end using tools and file edits as needed. Verify the result, then summarize what you changed. Do not ask follow-up questions unless you are blocked. ${androidTools}\n\nTask:\n${data.prompt}`
-  : `${androidTools}\n\n${data.prompt}`;
-const approvalMode = taskMode ? 'yolo' : data.approvalMode;
+  : rustbucketMode
+    ? `${rustbucketPrompt} ${androidTools}${historyText ? `\n\nConversation so far:\n${historyText}` : ''}\n\nUser:\n${data.prompt}`
+    : `${androidTools}\n\n${data.prompt}`;
+const approvalMode = taskMode || rustbucketMode ? 'yolo' : data.approvalMode;
 const args = ['--prompt', prompt, '--output-format', 'stream-json'];
-if (data.model) args.push('--model', data.model);
+if (data.model && data.model !== 'auto') args.push('--model', data.model);
 if (approvalMode && approvalMode !== 'default') {
   args.push(`--approval-mode=${approvalMode}`);
 }

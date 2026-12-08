@@ -86,7 +86,7 @@ class UiSmokeTest {
         compose.setContent { GeminiApp(actions) }
         compose.onNodeWithText("Rustbucket").performClick()
         compose.onNodeWithText(
-            "Rustbucket is standalone: 260 tools, two local brains, fast code search, ground-truth symbol checks, build verification, web research, image/video generation, and C# for 2D/3D work. It never calls Gemini or needs an API key. The reasoning core handles intent, planning, code synthesis, and conversation; the native Rust/C++ brain handles scans, AST, symbols, and fixes.",
+            "Rustbucket is a full coding agent: real conversation, 260 tools, fast code search, ground-truth symbol checks, build verification, web research, image/video generation, and C# for 2D/3D work. With Gemini chat enabled it uses your API key; without one it falls back to the on-device reasoning core. The native Rust/C++ brain handles scans, AST, symbols, and fixes.",
         ).assertExists()
         compose.waitForIdle()
         val context = RuntimeEnvironment.getApplication()

@@ -64,6 +64,15 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun rustbucketModelToggleDefaultsOnAndPersists() {
+        assertTrue(SettingsStore.rustbucketUseModel(context))
+        SettingsStore.setRustbucketUseModel(context, false)
+        assertFalse(SettingsStore.rustbucketUseModel(context))
+        SettingsStore.setRustbucketUseModel(context, true)
+        assertTrue(SettingsStore.rustbucketUseModel(context))
+    }
+
+    @Test
     fun rustbucketLocalModelEndpointPersists() {
         SettingsStore.setRustbucketLocalModelUrl(context, "  http://127.0.0.1:8080  ")
         assertEquals("http://127.0.0.1:8080", SettingsStore.rustbucketLocalModelUrl(context))

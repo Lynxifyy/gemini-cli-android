@@ -54,21 +54,24 @@ keep working offline with Rustbucket's local Rust + C++ brain.
 
 - **Real agent, not a wrapper.** Chat and Task modes run the actual Gemini CLI
   with tool use, streaming output, saved conversations, and file editing.
-- **Rustbucket never calls Gemini.** A separate on-device agent with two local
-  brains, a native Rust/C++ analyzer, and **260 tools** (188 local `rb_*`
-  tools). The reasoning core handles intent, planning, code synthesis,
-  conversation, and verification. The native brain handles scans, AST, symbols,
-  reviews, and fixes. No API key is required.
+- **Rustbucket is a hybrid coding agent.** With **Gemini chat** enabled and an
+  API key it uses the Gemini CLI runtime for real conversation, planning, and
+  tool use, then verifies edits with local tools. With no key, with the toggle
+  off, or with a local model endpoint set, it falls back to two on-device
+  brains: a reasoning core and a native Rust/C++ analyzer, with **260 tools**
+  (188 local `rb_*` tools).
 - **Optional local neural brain.** Point Rustbucket at an OpenAI-compatible
-  server on `127.0.0.1` (llama.cpp, Ollama, or similar) to add a local model. If
-  no endpoint is configured, the deterministic reasoning core answers alone.
+  server on `127.0.0.1` (llama.cpp, Ollama, or similar) to use a fully local
+  model instead of Gemini. Without an endpoint and without a key, the
+  deterministic reasoning core answers alone.
 - **Native Material 3 UI.** Chat, task sidebar, live tool cards, question cards,
   artifact previews, saved chats, search, and a first-run setup wizard.
 - **Three modes.**
   - **Chat** — ask, plan, and explain.
   - **Task** — edit files and run tools with a completion-focused prompt.
-  - **Rustbucket** — standalone two-brain agent with its own warm black-orange
-    theme; no Gemini calls.
+  - **Rustbucket** — coding agent with its own warm black-orange theme. Uses
+    Gemini chat when enabled and a key is present; otherwise uses the local
+    reasoning core and native Rust/C++ brain.
 - **GitHub workspace.** Connect with GitHub App authorization or a personal
   access token, pick a repository, download a ZIP into an isolated workspace,
   edit, and push back.
@@ -101,7 +104,7 @@ require uninstalling, which deletes local chats and workspaces.
 
 - **API key** — create one in
   [Google AI Studio](https://aistudio.google.com/apikey) and paste it into
-  Settings. Chat, Task, and hosted Rustbucket requests use it.
+  Settings. Chat, Task, and Rustbucket with Gemini chat enabled use it.
 - **Google sign-in** — optional, used for Google Drive app-data backup. If
   Google shows "access blocked", add the signing-in account as a test user in
   the OAuth consent screen, or use the API key flow.
@@ -110,11 +113,16 @@ require uninstalling, which deletes local chats and workspaces.
 
 ## Rustbucket
 
-Rustbucket is the app's standalone agent. It does not start the Gemini CLI.
+Rustbucket is the app's coding agent. With Gemini chat enabled and an API key it
+uses the Gemini CLI runtime for conversation and tool use. Without a key, with
+the toggle off, or with a local endpoint set, it uses the on-device reasoning
+core and the native Rust/C++ brain.
 
 ```
 User prompt
-  ├─ Reasoning Core
+  ├─ Gemini chat (enabled + API key, no local endpoint)
+  │    └─ Gemini CLI runtime: conversation, planning, tools, file edits
+  ├─ Reasoning Core (fallback)
   │    ├─ intent classification and conversation memory
   │    ├─ workspace index + Tree-sitter AST retrieval
   │    ├─ plan, complete code synthesis, and exact call-site checks
@@ -125,7 +133,7 @@ User prompt
   ├─ media intent (image / chart / video)
   │    └─ local PNG, GIF, AVI, or MP4 writer → artifact card
   └─ optional local neural model
-       └─ OpenAI-compatible endpoint on 127.0.0.1; never Gemini
+       └─ OpenAI-compatible endpoint on 127.0.0.1; replaces Gemini
 ```
 
 - **Reasoning Core:** `rustbucket-reasoner.js` classifies intent, retrieves real
@@ -151,13 +159,13 @@ User prompt
   manifests, source files, symbols, and AST outlines, so answers and plans are
   grounded in the actual project.
 
-Rustbucket never sends a request to Gemini. The deterministic reasoning core
-covers open-ended prompts, architecture questions, plans, code generation, and
-conversation from the workspace itself. It asks one focused question when the
-target is missing instead of dumping the workspace. If you want neural
-generation on top, set a local model endpoint in Settings → Rustbucket; the
-recent conversation turns are included, and it stays on the device or on your
-own network.
+Rustbucket uses Gemini chat only when you enable it and provide an API key.
+Otherwise the deterministic reasoning core covers open-ended prompts,
+architecture questions, plans, code generation, and conversation from the
+workspace itself. It asks one focused question when the target is missing
+instead of dumping the workspace. If you want a fully local neural model, set a
+local endpoint in Settings → Rustbucket; the recent conversation turns are
+included, and it stays on the device or on your own network.
 
 ## How it works
 
@@ -166,8 +174,8 @@ MainActivity (Java)
   └─ NodeRunner starts libgemini_node.so (nodejs-mobile)
        └─ android/app/src/main/assets/nodejs-project/main.js
             ├─ token-gated HTTP + SSE server on 127.0.0.1
-            ├─ chat-worker.js             Chat / Task
-            └─ rustbucket-chat-worker.js  Rustbucket
+            ├─ chat-worker.js             Chat / Task / Rustbucket with Gemini
+            └─ rustbucket-chat-worker.js  Rustbucket local fallback
                  ├─ rustbucket-tools.js   260 tools
                  ├─ rustbucket-media.js   PNG / GIF / AVI / MP4
                  └─ native rustbucket + rustbucket-cpp

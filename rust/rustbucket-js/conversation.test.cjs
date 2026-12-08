@@ -17,14 +17,21 @@ const SOURCE = path.resolve(
   '../../android/app/src/main/assets/nodejs-project',
 );
 const MODULE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rustbucket-js-'));
-for (const name of ['rustbucket-reasoner.js', 'rustbucket-conversation.js']) {
+for (const name of [
+  'rustbucket-reasoner.js',
+  'rustbucket-conversation.js',
+  'rustbucket-engine.js',
+]) {
   fs.copyFileSync(path.join(SOURCE, name), path.join(MODULE_DIR, name));
 }
 const { createReasoningCore } = require(
   path.join(MODULE_DIR, 'rustbucket-reasoner.js'),
 );
+const { usesGemini, workerFor, modelFor } = require(
+  path.join(MODULE_DIR, 'rustbucket-engine.js'),
+);
 
-function setup({ history = [], files = {} } = {}) {
+function setup({ history = [], files = {}, searchHits = [] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rustbucket-work-'));
   for (const [name, body] of Object.entries(files)) {
     const absolute = path.join(root, name);
@@ -45,7 +52,7 @@ function setup({ history = [], files = {} } = {}) {
           manifests: [],
         });
       }
-      if (name === 'search_text') return '[]';
+      if (name === 'search_text') return JSON.stringify(searchHits);
       if (name === 'search_symbols') return '[]';
       if (name === 'search_regex') return '[]';
       if (name === 'ast_query') {
@@ -239,4 +246,102 @@ test('project question still gives a workspace overview', async () => {
   const answer = await core.respond('what is this project?');
   assert.match(answer, /## Workspace/);
   assert.match(answer, /Files:/);
+});
+
+test('can you chat is answered as conversation, not a search', async () => {
+  const { core } = setup({ files: { 'GEMINI.md': '# Gemini\n' } });
+  const answer = await core.respond('can you chat?');
+  assert.match(answer, /conversation/);
+  assert.doesNotMatch(answer, /## Answer|Files:/);
+});
+
+test('general knowledge questions do not dump workspace matches', async () => {
+  const { core } = setup({ files: { 'GEMINI.md': '# Gemini\n' } });
+  const answer = await core.respond('what is the capital of France?');
+  assert.doesNotMatch(answer, /## Answer|Files:|GEMINI\.md/);
+});
+
+test('a definition question uses the built-in answer first', async () => {
+  const { core } = setup({ files: { 'GEMINI.md': '# Gemini\n' } });
+  const answer = await core.respond('what is a coroutine?');
+  assert.match(answer, /lightweight unit of asynchronous work/);
+  assert.doesNotMatch(answer, /## Answer|Files:/);
+});
+
+test('blank search hits never produce an empty Answer block', async () => {
+  const { core } = setup({
+    files: { 'GEMINI.md': '# Gemini\n' },
+    searchHits: [{ path: 'GEMINI.md', line: 1, text: '' }],
+  });
+  const answer = await core.respond('what is this app?');
+  assert.doesNotMatch(answer, /## Answer/);
+  assert.doesNotMatch(answer, /I found 1 relevant match/);
+  assert.doesNotMatch(answer, /```\n\n```/);
+});
+
+test('tell me a joke is answered directly', async () => {
+  const { core } = setup({ files: { 'GEMINI.md': '# Gemini\n' } });
+  const answer = await core.respond('tell me a joke');
+  assert.match(answer, /local build walks into a bar/);
+  assert.doesNotMatch(answer, /## Answer|Files:/);
+});
+
+test('rustbucket uses Gemini only when enabled and a key is present', () => {
+  assert.equal(
+    workerFor({ mode: 'rustbucket', useModel: true, apiKey: 'k' }),
+    'chat-worker.js',
+  );
+  assert.equal(
+    workerFor({ mode: 'rustbucket', useModel: false, apiKey: 'k' }),
+    'rustbucket-chat-worker.js',
+  );
+  assert.equal(
+    workerFor({ mode: 'rustbucket', useModel: true, apiKey: '' }),
+    'rustbucket-chat-worker.js',
+  );
+  assert.equal(
+    workerFor({
+      mode: 'rustbucket',
+      useModel: true,
+      apiKey: 'k',
+      localModelUrl: 'http://127.0.0.1:8080',
+    }),
+    'rustbucket-chat-worker.js',
+  );
+  assert.equal(workerFor({ mode: 'chat', apiKey: 'k' }), 'chat-worker.js');
+});
+
+test('rustbucket maps local model ids to the CLI default', () => {
+  assert.equal(
+    modelFor({
+      mode: 'rustbucket',
+      useModel: true,
+      apiKey: 'k',
+      model: 'local-reasoner',
+    }),
+    'gemini-3.5-flash-lite',
+  );
+  assert.equal(
+    modelFor({
+      mode: 'rustbucket',
+      useModel: true,
+      apiKey: 'k',
+      model: 'gemini-2.5-flash',
+    }),
+    'gemini-2.5-flash',
+  );
+  assert.equal(
+    usesGemini({ mode: 'rustbucket', useModel: true, apiKey: 'k' }),
+    true,
+  );
+});
+
+test('a workspace how-to question still searches the workspace', async () => {
+  const { core } = setup({
+    files: { 'build.gradle': 'android { }' },
+    searchHits: [{ path: 'build.gradle', line: 1, text: 'android { }' }],
+  });
+  const answer = await core.respond('how do I fix the build?');
+  assert.match(answer, /build\.gradle/);
+  assert.doesNotMatch(answer, /walk through it/);
 });

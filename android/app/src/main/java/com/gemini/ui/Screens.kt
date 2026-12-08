@@ -976,6 +976,7 @@ fun LanguageScreen(back: () -> Unit) {
 fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
     val context = LocalContext.current
     var subagents by remember { mutableStateOf(SettingsStore.rustbucketSubagents(context)) }
+    var useModel by remember { mutableStateOf(SettingsStore.rustbucketUseModel(context)) }
     var localModelUrl by remember { mutableStateOf(SettingsStore.rustbucketLocalModelUrl(context)) }
     var skillUrl by remember { mutableStateOf("") }
     var skillStatus by remember { mutableStateOf("") }
@@ -984,11 +985,20 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
     Page("Rustbucket", back) {
         val p = LocalPal.current
         Text(
-            "Rustbucket runs two local brains: a reasoning core for intent, planning, code synthesis, conversation, and verification, plus the native Rust/C++ brain for scans, AST, symbols, and fixes. It never calls Gemini and needs no API key.",
+            "Rustbucket is a coding agent. With Gemini chat enabled it uses your API key for natural conversation, planning, and tool use, then verifies edits with local tools. Without a key, or with Gemini chat off, it falls back to the on-device reasoning core.",
             color = p.sub,
             fontSize = 13.sp,
         )
         Head("Brain")
+        ToggleRow(
+            Icons.Outlined.SmartToy,
+            "Gemini chat",
+            "Use your API key for real conversation and tool use; local fallback",
+            useModel,
+        ) {
+            useModel = it
+            SettingsStore.setRustbucketUseModel(context, it)
+        }
         ToggleRow(
             Icons.Outlined.Hub,
             "Sub-agents",
@@ -999,7 +1009,7 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
             SettingsStore.setRustbucketSubagents(context, it)
         }
         Text(
-            "Optional neural brain: point this at an OpenAI-compatible server such as llama.cpp or Ollama on 127.0.0.1. Leave blank to use the deterministic reasoning core alone.",
+            "Optional local neural brain: point this at an OpenAI-compatible server such as llama.cpp or Ollama on 127.0.0.1. When set, it replaces Gemini for Rustbucket chat. Leave blank to use Gemini when available, or the on-device core.",
             color = p.sub,
             fontSize = 13.sp,
         )

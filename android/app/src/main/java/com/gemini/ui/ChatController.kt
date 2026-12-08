@@ -191,7 +191,7 @@ class ChatController(
                     }
                     next = result.getOrNull()
                     val rate = rateLimitEvent
-                    val maxRateRetries = if (mode == "rustbucket") 0 else 2
+                    val maxRateRetries = 2
                     if (rate != null && rate.retryable && attempts < maxRateRetries) {
                         attempts++
                         withContext(Dispatchers.Main) {

@@ -59,6 +59,7 @@ class ChatClientTest {
         assert(payload.contains("\"mode\":\"rustbucket\""))
         assert(payload.contains("\"attachments\""))
         assert(payload.contains("\"history\""))
+        assert(payload.contains("\"useModel\":true"))
     }
 
     @Test

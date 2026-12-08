@@ -925,14 +925,16 @@ function createReasoningCore(options) {
 
   async function contextFor(task, options = {}) {
     const query = contextualTask(task);
-    const [project, hits, symbolHits] = await Promise.all([
+    const [project, rawHits, symbolHits] = await Promise.all([
       profile(),
       search(query, 16),
       symbols(query, 28),
     ]);
+    const hits = (Array.isArray(rawHits) ? rawHits : []).filter(
+      (hit) => hit && hit.path && String(hit.text || '').trim(),
+    );
     const matched =
-      (Array.isArray(hits) && hits.length > 0) ||
-      (Array.isArray(symbolHits) && symbolHits.length > 0);
+      hits.length > 0 || (Array.isArray(symbolHits) && symbolHits.length > 0);
     const files = [];
     const seen = new Set();
     const addFile = async (file, line) => {
@@ -961,7 +963,7 @@ function createReasoningCore(options) {
     const ast = files.flatMap((file) => file.symbols || []);
     return {
       project,
-      hits: Array.isArray(hits) ? hits : [],
+      hits,
       symbols: (Array.isArray(symbolHits) ? symbolHits : []).concat(ast),
       files,
       skills: loadSkills(workspace, query),
@@ -1377,7 +1379,12 @@ function createReasoningCore(options) {
   }
 
   async function answer(task, existingContext = null) {
+    const direct = conversation.directAnswer(task);
+    if (direct) return direct;
     const workspaceQuestion = conversation.isWorkspaceQuestion(task);
+    if (!workspaceQuestion && !conversation.filePaths(task).length) {
+      return conversation.answerQuestion(task, history);
+    }
     const context =
       existingContext ||
       (await contextFor(task, { fallback: workspaceQuestion }));

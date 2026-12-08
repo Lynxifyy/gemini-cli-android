@@ -69,6 +69,7 @@ class ChatClient(private val context: Context) {
                 GithubStore.token(context).takeIf { it.isNotBlank() }
                     ?.let { put("githubToken", it) }
                 put("localFirst", SettingsStore.rustbucketLocalFirst(context))
+                put("useModel", SettingsStore.rustbucketUseModel(context))
                 put("localModelUrl", SettingsStore.rustbucketLocalModelUrl(context))
                 put("subagents", SettingsStore.rustbucketSubagents(context))
             }

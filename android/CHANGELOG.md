@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.15.0 (2026-12-03)
+
+### Added
+
+- Rustbucket can now use Gemini chat with your API key for real conversation,
+  planning, and tool use, then verify edits with local tools. A new "Gemini
+  chat" toggle controls it. Without a key, with the toggle off, or with a local
+  model endpoint set, Rustbucket falls back to the on-device reasoning core.
+- New `rustbucket-engine` routing layer with tests for worker selection and
+  model mapping.
+
+### Fixed
+
+- **File edits now land in the selected workspace.** Worker threads cannot
+  change the process working directory, so the CLI was resolving tools against
+  the app directory. The worker now pins `process.cwd()` to the workspace, which
+  fixes file creation, edits, builds, and tests.
+- **Rustbucket no longer answers chat with `GEMINI.md:1` or an empty search
+  block.** Blank search hits are filtered, and general questions are answered
+  directly before any workspace search.
+- Workspace detection is narrower, so opinions, greetings, definitions, and
+  general knowledge questions stay conversational.
+- Rustbucket retries transient rate limits like normal chat.
+- Rustbucket's default Gemini model is `gemini-3.5-flash-lite`, which is
+  available and responsive for new API keys.
+- Rustbucket no longer tells the model to invoke the Rustbucket CLI from inside
+  a Rustbucket run.
+
 ## 1.14.0 (2026-12-03)
 
 ### Added
