@@ -45,3 +45,11 @@ python3 rust/rustbucket-py/rustbucket.py ask --task "explain this workspace" --w
 
 Skill imports accept only HTTPS URLs on `raw.githubusercontent.com` or
 `gist.githubusercontent.com`. Redirects are checked against the same allowlist.
+
+## Conversation tests
+
+The Android conversation layer has host-side regression tests:
+
+```sh
+node --test rust/rustbucket-js/conversation.test.cjs
+```

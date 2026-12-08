@@ -1434,7 +1434,6 @@ async function localAnswer(task, reason = '') {
       String((local && local.answer) || '').trim() ||
       conversationalFallback(task, reason);
   }
-  if (reason) answer = `Rustbucket Reasoning Core (${reason})\n\n${answer}`;
   const generated = answer.match(/(?:^|\n)generated\s+([^\s`]+)/i);
   if (generated) {
     try {

@@ -131,6 +131,10 @@ User prompt
 - **Reasoning Core:** `rustbucket-reasoner.js` classifies intent, retrieves real
   files and symbols, plans edits, synthesizes complete code, keeps conversation
   history, and enforces the verification gate. It runs entirely on device.
+- **Conversation layer:** `rustbucket-conversation.js` tracks the last request,
+  file, build, and remembered preferences. Greetings, thanks, opinions,
+  corrections, summaries, and follow-ups answer from the thread. Follow-ups such
+  as “make it blue” edit the last file instead of creating a new one.
 - **Local brain:** `rust/rustbucket` scans the workspace, ranks files, finds
   symbols, builds a plan, and produces review findings.
 - **C++ helper:** `rust/rustbucket-cpp` provides a fast index and search hot
@@ -149,9 +153,11 @@ User prompt
 
 Rustbucket never sends a request to Gemini. The deterministic reasoning core
 covers open-ended prompts, architecture questions, plans, code generation, and
-conversation from the workspace itself. If you want neural generation on top,
-set a local model endpoint in Settings → Rustbucket; it stays on the device or
-on your own network.
+conversation from the workspace itself. It asks one focused question when the
+target is missing instead of dumping the workspace. If you want neural
+generation on top, set a local model endpoint in Settings → Rustbucket; the
+recent conversation turns are included, and it stays on the device or on your
+own network.
 
 ## How it works
 

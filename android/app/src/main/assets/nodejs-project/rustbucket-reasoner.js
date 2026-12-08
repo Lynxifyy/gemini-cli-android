@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const path = require('node:path');
+const conversation = require('./rustbucket-conversation.js');
 
 const STOP = new Set(
   'a an and are as at be but by can could do does for from has have how i if in into is it its just like me my no not of on or our so that the their them then there these they this to was we were what when where which who why will with would you your please help make build create add implement write fix bug issue feature app code file'.split(
@@ -116,32 +117,11 @@ function normalizeTask(value) {
     .trim();
 }
 
-function isIdentity(text) {
-  const bare = text.replace(/[!.?]+$/g, '').trim();
-  if (
-    /^(?:hi|hello|hey|yo|thanks|thank you|who are you|what are you|what can you do|help)$/.test(
-      bare,
-    )
-  ) {
-    return true;
-  }
-  return (
-    (bare.length < 90 &&
-      /^(?:who|what) (?:are|is) (?:you|rustbucket)(?:\s+rustbucket)?[?.!]*$/.test(
-        bare,
-      )) ||
-    (bare.length < 90 &&
-      /^(?:what can|what do) (?:you|rustbucket) do\b/.test(bare)) ||
-    (bare.length < 90 &&
-      /^(?:how are you|how'?s it going|what'?s up|you good|how do you feel|what are you doing|status)$/.test(
-        bare,
-      ))
-  );
-}
-
-function classify(task) {
+function classify(task, history = []) {
+  const conversational = conversation.conversationKind(task, history);
+  if (conversational) return conversational;
   const text = normalizeTask(task);
-  if (!text || isIdentity(text)) return { kind: 'identity' };
+  if (!text) return { kind: 'identity' };
   if (
     /\b(?:fix|bug|error|crash|broken|fails?|failing|exception|doesn'?t work|does not work|regression)\b/.test(
       text,
@@ -157,7 +137,7 @@ function classify(task) {
   )
     return { kind: 'plan' };
   if (
-    /\b(?:run\s+(?:the\s+)?(?:tests?|build|checks?)|(?:tests?|build|compile|lint)\s+(?:the\s+)?(?:project|app|repo|workspace|code)|(?:does|did)\s+(?:it|this)\s+(?:build|compile)|verify|check\s+(?:the\s+)?(?:build|tests?|code)|lint)\b/.test(
+    /\b(?:run\s+(?:the\s+)?(?:tests?|build|checks?)|(?:tests?|build|compile|lint)\s+(?:the\s+)?(?:project|app|repo|workspace|code)|(?:does|did)\s+(?:it|this)\s+(?:build|compile)|is\s+(?:the\s+)?(?:build|tests?|app)\s+(?:passing|green|working)|did\s+(?:the\s+)?(?:build|tests?)\s+(?:pass|fail)|verify|check\s+(?:the\s+)?(?:build|tests?|code)|lint)\b/.test(
       text,
     )
   )
@@ -838,7 +818,7 @@ function createReasoningCore(options) {
     return { symbols: parsed.symbols || parsed.results || [] };
   }
 
-  async function localModel(task, contextText) {
+  async function localModel(task, contextText, conversationHistory = []) {
     const endpoint =
       process.env.RUSTBUCKET_LOCAL_MODEL_URL || options.localModelUrl || '';
     if (!endpoint) return '';
@@ -854,6 +834,15 @@ function createReasoningCore(options) {
     } catch {
       return '';
     }
+    const prior = Array.isArray(conversationHistory)
+      ? conversationHistory.slice(-6).flatMap((item) => [
+          { role: 'user', content: String(item.prompt || '') },
+          {
+            role: 'assistant',
+            content: String(item.answer || '').slice(0, 4000),
+          },
+        ])
+      : [];
     const body = JSON.stringify({
       model: process.env.RUSTBUCKET_LOCAL_MODEL || 'local',
       temperature: 0.1,
@@ -862,8 +851,9 @@ function createReasoningCore(options) {
         {
           role: 'system',
           content:
-            'You are the local neural brain of Rustbucket on Android. Use only the supplied workspace context. Do not mention Gemini. Be concrete and concise.',
+            'You are the local neural brain of Rustbucket on Android. Keep the thread, use the supplied workspace context, and ask a focused question when the context is missing. Do not mention Gemini. Be concrete and concise.',
         },
+        ...prior,
         {
           role: 'user',
           content: `Task:\n${task}\n\nWorkspace context:\n${contextText.slice(0, 16000)}`,
@@ -910,29 +900,39 @@ function createReasoningCore(options) {
 
   function contextualTask(task) {
     const text = String(task || '').trim();
-    if (!history.length) return text;
+    const previous = conversation.lastPrompt(history);
+    if (!previous) return text;
     if (
-      !/^(?:and|also|what about|how about|why|where|when|who|it|that|this|those|these)\b/i.test(
+      /^(?:why|how|continue|go on|keep going|tell me more|explain that|what do you mean)\b/i.test(
         text,
       )
     ) {
-      return text;
+      return previous;
     }
-    const previous = history
-      .slice(-2)
-      .map((item) => item.prompt || '')
-      .filter(Boolean)
-      .join(' ');
-    return `${previous} ${text}`.slice(-400);
+    if (/^(?:what|how) about\b|^(?:and|also)\b/i.test(text)) {
+      return `${previous} ${text}`.slice(-400);
+    }
+    if (
+      /\b(?:it|that|this|those|these|the (?:button|text|title|label|screen|color|layout|file|app|heading))\b/i.test(
+        text,
+      ) &&
+      text.split(/\s+/).length < 16
+    ) {
+      return `${previous} ${text}`.slice(-400);
+    }
+    return text;
   }
 
-  async function contextFor(task) {
+  async function contextFor(task, options = {}) {
     const query = contextualTask(task);
     const [project, hits, symbolHits] = await Promise.all([
       profile(),
       search(query, 16),
       symbols(query, 28),
     ]);
+    const matched =
+      (Array.isArray(hits) && hits.length > 0) ||
+      (Array.isArray(symbolHits) && symbolHits.length > 0);
     const files = [];
     const seen = new Set();
     const addFile = async (file, line) => {
@@ -949,7 +949,7 @@ function createReasoningCore(options) {
       if (!hit || !hit.path) continue;
       await addFile(hit.path, hit.line);
     }
-    if (!files.length) {
+    if (!files.length && options.fallback !== false) {
       const listing = String(await tool('list_files', { path: '.' }));
       for (const line of listing.split('\n')) {
         const match = line.match(
@@ -965,6 +965,9 @@ function createReasoningCore(options) {
       symbols: (Array.isArray(symbolHits) ? symbolHits : []).concat(ast),
       files,
       skills: loadSkills(workspace, query),
+      query,
+      matched,
+      fallback: !matched && files.length > 0,
     };
   }
 
@@ -998,7 +1001,10 @@ function createReasoningCore(options) {
     if (!list.length) return 'No matching symbols.';
     return list
       .slice(0, 12)
-      .map((item) => `- \`${item.name}\` at \`${item.path}:${item.line}\``)
+      .map(
+        (item) =>
+          `- \`${item.name}\` at \`${item.path || item.file || '?'}:${item.line}\``,
+      )
       .join('\n');
   }
 
@@ -1016,69 +1022,100 @@ function createReasoningCore(options) {
   }
 
   function identity(task = '') {
-    const text = lower(task);
-    if (/\b(?:thanks|thank you|cheers)\b/.test(text)) {
-      return 'You are welcome. I can keep going from the same workspace.';
-    }
-    if (/\b(?:what can you do|capabilit|help me get started)\b/.test(text)) {
-      return 'I can explain the workspace, find real symbols, read a file with line numbers, plan a change, generate complete code, apply safe fixes, run the build and tests, review changes, import Agent Skills, and keep the conversation local. Tell me the file, symbol, bug, or feature.';
-    }
-    if (
-      /\b(?:how are you|how'?s it going|what'?s up|you good|how do you feel)\b/.test(
-        text,
-      )
-    ) {
-      return 'Running locally and ready. I have the workspace index, the Tree-sitter AST, and the native Rust/C++ brain available. What should I inspect or change?';
-    }
-    if (/\b(?:what are you doing|status)\b/.test(text)) {
-      return 'I am idle and local. I can scan the workspace, find a symbol, explain a file, plan a change, generate code, or run the tests.';
-    }
-    return 'I am Rustbucket, a local coding agent. I use a reasoning core plus a native Rust/C++ brain, with no Gemini request and no API key. Ask me to explain a file, find a symbol, plan a change, fix a bug, build a feature, import a skill, or run the tests.';
+    return conversation.identityReply(task, history);
   }
 
   async function explain(task, existingContext = null) {
-    const context = existingContext || (await contextFor(task));
-    const readme = ['README.md', 'android/README.md']
-      .map((name) => readIfFile(path.join(workspace, name)))
-      .find(Boolean);
-    const parts = ['## Workspace', profileSummary(context.project)];
-    if (
-      readme &&
-      /\b(what|about|overview|describe|explain|repo|project)\b/i.test(task)
-    ) {
-      parts.push(
-        `### README\n${readme
-          .replace(/^#+\s*/gm, '')
-          .split('\n')
-          .filter((line) => line.trim())
-          .slice(0, 18)
-          .join('\n')}`,
-      );
+    const explicit =
+      existingTarget(task, workspace) || conversation.filePaths(task)[0];
+    if (explicit) {
+      const content = readIfFile(path.resolve(workspace, explicit));
+      if (content) {
+        const outline = await astSymbols(explicit);
+        const parts = [`## \`${explicit}\``];
+        parts.push(
+          `- Lines: ${content.split('\n').length}\n- Symbols: ${
+            (outline.symbols || []).length
+          }`,
+        );
+        if (outline.symbols && outline.symbols.length) {
+          parts.push(
+            `### Outline\n${outline.symbols
+              .slice(0, 20)
+              .map(
+                (item) =>
+                  `- \`${item.name}\` (${item.kind || 'symbol'}) line ${item.line}`,
+              )
+              .join('\n')}`,
+          );
+        }
+        parts.push(
+          `### First lines\n\`\`\`\n${content
+            .split('\n')
+            .slice(0, 80)
+            .join('\n')}\n\`\`\``,
+        );
+        parts.push('Ask me to change a symbol, add a test, or trace a call.');
+        return parts.join('\n\n');
+      }
     }
-    parts.push(`### Relevant code\n${matchList(context.hits)}`);
-    if (context.files.length) {
-      parts.push(
-        `### Files\n${context.files
-          .map((file) => `- \`${file.path}\``)
-          .join('\n')}`,
-      );
+    const projectQuestion =
+      /\b(?:project|repo|repository|workspace|codebase|this app|overview|architecture|what is it|what does it do)\b/i.test(
+        task,
+      ) ||
+      /^(?:what'?s this|what is this)\??$/i.test(String(task || '').trim());
+    const context =
+      existingContext ||
+      (await contextFor(task, { fallback: projectQuestion }));
+    if (projectQuestion) {
+      const readme = ['README.md', 'android/README.md']
+        .map((name) => readIfFile(path.join(workspace, name)))
+        .find(Boolean);
+      const parts = ['## Workspace', profileSummary(context.project)];
+      if (readme) {
+        parts.push(
+          `### README\n${readme
+            .replace(/^#+\s*/gm, '')
+            .split('\n')
+            .filter((line) => line.trim())
+            .slice(0, 18)
+            .join('\n')}`,
+        );
+      }
+      try {
+        const top = fs
+          .readdirSync(workspace, { withFileTypes: true })
+          .filter((entry) => !entry.name.startsWith('.'))
+          .slice(0, 30)
+          .map((entry) => `${entry.name}${entry.isDirectory() ? '/' : ''}`)
+          .join(', ');
+        if (top) parts.push(`### Top level\n${top}`);
+      } catch {
+        /* workspace may be empty */
+      }
+      parts.push('Ask me about a file, symbol, or change to go deeper.');
+      return parts.join('\n\n');
     }
-    parts.push(`### Symbols\n${symbolList(context.symbols)}`);
-    if (context.files.length) {
-      const file = context.files[0];
-      const symbols = (file.symbols || [])
-        .slice(0, 10)
-        .map(
-          (item) =>
-            `- \`${item.name}\` (${item.kind || 'symbol'}) line ${item.line}`,
-        )
-        .join('\n');
-      if (symbols) parts.push(`### AST outline: \`${file.path}\`\n${symbols}`);
+    if (context.matched) {
+      const parts = ['## Explanation'];
+      if (context.hits.length) {
+        const first = context.hits[0];
+        parts.push(`The strongest match is \`${first.path}:${first.line}\`:`);
+        parts.push(
+          `\`\`\`\n${String(first.text || '')
+            .trim()
+            .slice(0, 1200)}\n\`\`\``,
+        );
+        if (context.hits.length > 1) {
+          parts.push(`### Related\n${matchList(context.hits.slice(1, 8))}`);
+        }
+      }
+      if (context.symbols.length) {
+        parts.push(`### Symbols\n${symbolList(context.symbols)}`);
+      }
+      return parts.join('\n\n');
     }
-    parts.push(
-      '### Next\nAsk me to plan or implement a change. I will verify symbols and the exact call site before writing, then run `verify_patch`.',
-    );
-    return parts.join('\n\n');
+    return conversation.answerQuestion(task, history);
   }
 
   async function plan(task) {
@@ -1164,11 +1201,28 @@ function createReasoningCore(options) {
   }
 
   async function searchAnswer(task) {
-    const context = await contextFor(task);
-    return `## Search\n\n${matchList(context.hits)}\n\n### Files\n${
-      context.files.map((file) => `- \`${file.path}\``).join('\n') ||
-      'No files.'
-    }\n\n### Symbols\n${symbolList(context.symbols)}${skillBlock(context.skills)}`;
+    const context = await contextFor(task, { fallback: true });
+    if (!context.hits.length && !context.symbols.length) {
+      const related = context.files.length
+        ? `\n\nRelated files:\n${context.files
+            .slice(0, 6)
+            .map((file) => `- \`${file.path}\``)
+            .join('\n')}`
+        : '';
+      return `I could not find "${task}" in the workspace.${related}\n\nTry a symbol name, a file name, or a shorter phrase.`;
+    }
+    const parts = ['## Search'];
+    if (context.hits.length) {
+      parts.push(
+        `I found ${context.hits.length} match(es). The strongest is \`${context.hits[0].path}:${context.hits[0].line}\`.`,
+      );
+      parts.push(matchList(context.hits));
+    }
+    if (context.symbols.length) {
+      parts.push(`### Symbols\n${symbolList(context.symbols)}`);
+    }
+    if (context.skills.length) parts.push(skillBlock(context.skills).trim());
+    return parts.join('\n\n');
   }
 
   function chooseStack(project) {
@@ -1322,80 +1376,269 @@ function createReasoningCore(options) {
     }\n\`\`\`json\n${String(gate).slice(0, 12000)}\n\`\`\``;
   }
 
-  function smallTalk(task) {
-    const text = lower(task);
-    if (
-      /\b(?:how are you|how'?s it going|what'?s up|you good|how do you feel)\b/.test(
-        text,
-      )
-    ) {
-      return 'Running locally and ready. I have the workspace index, the Tree-sitter AST, and the native Rust/C++ brain available. What should I inspect or change?';
+  async function answer(task, existingContext = null) {
+    const workspaceQuestion = conversation.isWorkspaceQuestion(task);
+    const context =
+      existingContext ||
+      (await contextFor(task, { fallback: workspaceQuestion }));
+    if (context.matched) {
+      const parts = ['## Answer'];
+      if (context.hits.length) {
+        const first = context.hits[0];
+        parts.push(
+          `I found ${context.hits.length} relevant match(es). The strongest is \`${first.path}:${first.line}\`:`,
+        );
+        parts.push(
+          `\`\`\`\n${String(first.text || '')
+            .trim()
+            .slice(0, 1200)}\n\`\`\``,
+        );
+        if (context.hits.length > 1) {
+          parts.push(
+            `### Other matches\n${matchList(context.hits.slice(1, 8))}`,
+          );
+        }
+      }
+      if (context.symbols.length) {
+        parts.push(`### Symbols\n${symbolList(context.symbols)}`);
+      }
+      if (context.files.length) {
+        parts.push(
+          `### Files\n${context.files
+            .map((file) => `- \`${file.path}\``)
+            .join('\n')}`,
+        );
+      }
+      if (context.skills.length) parts.push(skillBlock(context.skills).trim());
+      return parts.join('\n\n');
     }
-    if (
-      /\b(?:who made|who built|what model|which model|are you (?:gemini|chatgpt|claude)|do you use gemini)\b/.test(
-        text,
-      )
-    ) {
-      return 'I am Rustbucket, a local coding agent. This mode uses a deterministic reasoning core plus a native Rust/C++ brain. It does not call Gemini or any hosted model.';
+    if (context.files.length && workspaceQuestion) {
+      return `I could not find a direct match for "${task}". These files are related:\n${context.files
+        .slice(0, 6)
+        .map((file) => `- \`${file.path}\``)
+        .join('\n')}\n\nWhich one should I open?`;
     }
-    if (/\b(?:thank|thanks|cheers)\b/.test(text)) {
-      return 'You are welcome. I can keep going from the same workspace.';
-    }
-    if (/\b(?:what are you doing|what happened|status)\b/.test(text)) {
-      return 'I am idle and local. I can scan the workspace, find a symbol, explain a file, plan a change, generate code, or run the tests.';
-    }
-    return 'I am here and running locally. Give me a file, symbol, bug, or feature, and I will work from the real workspace instead of guessing.';
+    return conversation.answerQuestion(task, history);
   }
 
-  async function answer(task, existingContext = null) {
-    const context = existingContext || (await contextFor(task));
-    if (
-      !context.hits.length &&
-      !context.symbols.length &&
-      !context.files.length
-    ) {
-      return smallTalk(task);
+  const COLORS = {
+    blue: '0xFF2196F3',
+    red: '0xFFF44336',
+    green: '0xFF4CAF50',
+    orange: '0xFFFF9800',
+    purple: '0xFF9C27B0',
+    pink: '0xFFE91E63',
+    teal: '0xFF009688',
+    yellow: '0xFFFFEB3B',
+    black: '0xFF000000',
+    white: '0xFFFFFFFF',
+    gray: '0xFF9E9E9E',
+    grey: '0xFF9E9E9E',
+  };
+
+  function ensureImport(content, line) {
+    if (content.includes(line)) return content;
+    const lines = content.split('\n');
+    let insertAt = lines.findIndex((value) => value.startsWith('package ')) + 1;
+    for (let index = 0; index < lines.length; index += 1) {
+      if (lines[index].startsWith('import ')) insertAt = index + 1;
     }
-    return `## Answer\n\n${profileSummary(
-      context.project,
-    )}\n\n### Grounded matches\n${matchList(
-      context.hits,
-    )}\n\n### Symbols\n${symbolList(
-      context.symbols,
-    )}\n\nI answered from the local index and AST. No Gemini request was made.${skillBlock(
-      context.skills,
-    )}`;
+    lines.splice(insertAt, 0, line);
+    return lines.join('\n');
+  }
+
+  async function refine(task) {
+    const file = conversation.lastFilePath(history);
+    if (!file) {
+      return 'I can change that, but I need the target. Which file or screen should I edit?';
+    }
+    const existing = readIfFile(path.resolve(workspace, file));
+    if (!existing) {
+      return `I do not have a readable file at \`${file}\` yet. Create it first or name the file you want me to change.`;
+    }
+    const text = String(task || '');
+    const changes = [];
+    let content = existing;
+
+    const rename =
+      text.match(/rename\s+["']([^"']+)["']\s+to\s+["']([^"']+)["']/i) ||
+      text.match(/change\s+["']([^"']+)["']\s+to\s+["']([^"']+)["']/i);
+    if (rename && rename[1] !== rename[2]) {
+      const before = content;
+      content = content.split(rename[1]).join(rename[2]);
+      if (content !== before)
+        changes.push(`renamed "${rename[1]}" to "${rename[2]}"`);
+    }
+
+    const title = text.match(
+      /change\s+(?:the\s+)?(?:title|heading|text|label)\s+to\s+["']?([^"'\n]+?)["']?$/i,
+    );
+    if (title) {
+      const before = content;
+      if (/\bbutton\b/i.test(text)) {
+        content = content.replace(
+          /(Button\([\s\S]*?Text\(\s*)"[^"]*"/,
+          `$1"${title[1]}"`,
+        );
+      }
+      if (content === before) {
+        content = content.replace(/Text\(\s*"[^"]*"/, `Text("${title[1]}"`);
+      }
+      if (content === before) {
+        content = content.replace(/(text\s*=\s*)"[^"]*"/, `$1"${title[1]}"`);
+      }
+      if (content !== before)
+        changes.push(`changed the label to "${title[1]}"`);
+    }
+
+    const color = text.match(
+      /\b(blue|red|green|orange|purple|pink|teal|yellow|black|white|gray|grey)\b/i,
+    );
+    if (color) {
+      const value = COLORS[color[1].toLowerCase()];
+      let next = content;
+      const wantsButton = /\bbutton\b/i.test(text);
+      if (wantsButton && /Button\(\s*onClick\s*=/.test(next)) {
+        next = next.replace(
+          /Button\(\s*onClick\s*=/,
+          `Button(colors = ButtonDefaults.buttonColors(containerColor = Color(${value})), onClick =`,
+        );
+        next = ensureImport(
+          next,
+          'import androidx.compose.material3.ButtonDefaults',
+        );
+      } else if (next.includes('MaterialTheme.colorScheme.primary')) {
+        next = next
+          .split('MaterialTheme.colorScheme.primary')
+          .join(`Color(${value})`);
+      } else if (/Text\(\s*"[^"]*"/.test(next)) {
+        next = next.replace(
+          /Text\(\s*("[^"]*")/,
+          `Text($1, color = Color(${value})`,
+        );
+      } else if (/Button\(\s*onClick\s*=/.test(next)) {
+        next = next.replace(
+          /Button\(\s*onClick\s*=/,
+          `Button(colors = ButtonDefaults.buttonColors(containerColor = Color(${value})), onClick =`,
+        );
+        next = ensureImport(
+          next,
+          'import androidx.compose.material3.ButtonDefaults',
+        );
+      }
+      if (next !== content) {
+        content = ensureImport(
+          next,
+          'import androidx.compose.ui.graphics.Color',
+        );
+        changes.push(`set the color to ${color[1].toLowerCase()}`);
+      }
+    }
+
+    if (!changes.length) {
+      const labels = [...existing.matchAll(/Text\(\s*"([^"]+)"/g)]
+        .slice(0, 5)
+        .map((match) => `"${match[1]}"`);
+      const hint = labels.length
+        ? ` It currently has ${labels.join(', ')}.`
+        : '';
+      return `Got it — you mean \`${file}\`.${hint} I can change a label, color, or text. Tell me the exact value, for example: "change the title to Welcome" or "make the button blue".`;
+    }
+
+    const write = await tool('write_file', { path: file, content });
+    const gate = await tool('verify_patch', { build: true });
+    return `## Updated \`${file}\`\n\n${changes
+      .map((change) => `- ${change}`)
+      .join(
+        '\n',
+      )}\n\n${String(write || '').trim()}\n\n### Verification\n\`\`\`json\n${String(
+      gate,
+    ).slice(0, 8000)}\n\`\`\``;
   }
 
   async function respond(task) {
-    const intent = classify(task);
+    const text = String(task || '').trim();
+    if (!text) return conversation.identityReply(task, history);
+    const intent = classify(text, history);
+    const kind = intent.kind;
+
+    if (kind === 'identity' || kind === 'thanks' || kind === 'mood') {
+      return conversation.identityReply(text, history);
+    }
+    if (kind === 'farewell') return conversation.farewellReply(history);
+    if (kind === 'apology') return conversation.apologyReply(history);
+    if (kind === 'meta') return conversation.metaReply(text, history);
+    if (kind === 'preference')
+      return conversation.preferenceReply(text, history);
+    if (kind === 'clarify') return conversation.clarifyReply(text, history);
+    if (kind === 'cancel') return conversation.cancelReply(text, history);
+    if (kind === 'followup') {
+      const file = conversation.filePaths(text)[0];
+      if (file) return explain(file);
+      return conversation.followupReply(text, history);
+    }
+    if (kind === 'correction') {
+      if (conversation.isRefinement(text, history)) {
+        return refine(`${conversation.lastPrompt(history)} ${text}`);
+      }
+      return conversation.correctionReply(text, history);
+    }
+    if (
+      kind === 'build' &&
+      !history.length &&
+      /\b(?:it|that|this|the (?:button|text|title|label|screen|color|layout))\b/i.test(
+        text,
+      ) &&
+      !/\b(?:build|create|generate|new|add|implement|scaffold)\b/i.test(text)
+    ) {
+      return 'I can change that, but I need the target. Which file or screen should I edit, and what should change?';
+    }
+    if (
+      conversation.isRefinement(text, history) &&
+      !['plan', 'review', 'verify', 'search', 'fix', 'refactor'].includes(kind)
+    ) {
+      return refine(text);
+    }
+    if (kind === 'ack') {
+      const last = conversation.lastTurn(history);
+      if (last) {
+        const prior = classify(last.prompt, history.slice(0, -1));
+        if (prior.kind === 'plan') return build(last.prompt);
+        if (prior.kind === 'fix') return fix(last.prompt);
+      }
+      return conversation.ackReply(text, history);
+    }
+    if (kind === 'opinion') {
+      const context = await contextFor(text, { fallback: false });
+      return conversation.opinionReply(text, history, context);
+    }
+    if (kind === 'build' && conversation.isRefinement(text, history)) {
+      return refine(text);
+    }
+
     const endpoint =
       process.env.RUSTBUCKET_LOCAL_MODEL_URL || options.localModelUrl || '';
-    const neuralIntent = intent.kind === 'answer' || intent.kind === 'explain';
     let context = null;
-    if (endpoint && neuralIntent) {
-      context = await contextFor(task);
+    if (endpoint && (kind === 'answer' || kind === 'explain')) {
+      context = await contextFor(text, { fallback: false });
       const neural = await localModel(
-        task,
-        `Intent: ${intent.kind}\nHistory: ${history
-          .slice(-4)
-          .map((item) => `${item.prompt || ''} -> ${item.answer || ''}`)
-          .join(
-            ' | ',
-          )}\n${profileSummary(context.project)}\n${matchList(context.hits)}`,
+        text,
+        `Intent: ${kind}\n${profileSummary(context.project)}\n${matchList(
+          context.hits,
+        )}`,
+        history,
       );
       if (neural) return neural;
     }
-    if (intent.kind === 'identity') return identity(task);
-    if (intent.kind === 'explain') return explain(task, context);
-    if (intent.kind === 'plan') return plan(task);
-    if (intent.kind === 'review') return review(task);
-    if (intent.kind === 'verify') return verify(task);
-    if (intent.kind === 'fix') return fix(task);
-    if (intent.kind === 'search') return searchAnswer(task);
-    if (intent.kind === 'build') return build(task);
-    if (intent.kind === 'refactor') return plan(task);
-    return answer(task, context);
+    if (kind === 'explain') return explain(text, context);
+    if (kind === 'plan') return plan(text);
+    if (kind === 'review') return review(text);
+    if (kind === 'verify') return verify(text);
+    if (kind === 'fix') return fix(text);
+    if (kind === 'search') return searchAnswer(text);
+    if (kind === 'build') return build(text);
+    if (kind === 'refactor') return plan(text);
+    return answer(text, context);
   }
 
   return { respond, classify, plan, identity, contextFor };

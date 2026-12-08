@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.14.0 (2026-12-03)
+
+### Added
+
+- Rustbucket now has a real multi-turn conversation layer. It tracks the last
+  request, the last file, the last build, and remembered preferences for the
+  current chat.
+- New conversational intents: opinion, clarification, correction, confirmation,
+  cancellation, follow-up, summary, repeat, continue, and "what did I ask".
+- "What do you think?", "why?", "what about the button?", and "what did I ask
+  you?" answer from the thread instead of returning a workspace profile.
+- "Remember that ..." stores a preference for the chat, and "what do you
+  remember?" reads it back. "My name is ..." / "call me ..." is used in later
+  greetings.
+- Follow-up changes such as "make it blue", "change the title to Welcome", and
+  "make the button blue" edit the last file directly. They no longer generate a
+  new `Feature.kt`.
+- Corrections such as "no I meant the button" name the file and ask which part
+  to change instead of dumping unrelated context.
+
+### Changed
+
+- Generic questions no longer dump file counts, language lists, and symbols.
+  Rustbucket answers the question or asks one focused follow-up.
+- Workspace details are shown only for workspace questions such as "what is this
+  project?" or "explain MainActivity.kt".
+- The reasoning core resolves pronouns and short follow-ups against the previous
+  prompt, but unrelated prompts keep their own context.
+- The worker no longer prefixes every answer with "Rustbucket Reasoning Core
+  (two local brains)".
+- Optional local model requests now include the recent conversation turns.
+
+### Fixed
+
+- Greetings, thanks, capability questions, and small talk no longer mention the
+  previous task or the workspace.
+- "What can you do?" is classified as a capability answer, not a generic
+  request.
+- "Why?" and "what did I ask?" are classified as conversation metadata.
+- A blind "make it blue" with no prior file asks for the target instead of
+  creating a new file.
+
+### Tests
+
+- Added 15 Node conversation regression tests covering greetings, opinions, meta
+  questions, follow-up edits, corrections, memory, and unknown prompts.
+
 ## 1.13.0 (2026-12-03)
 
 ### Added
