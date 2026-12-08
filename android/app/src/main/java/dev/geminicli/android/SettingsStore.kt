@@ -174,4 +174,11 @@ object SettingsStore {
     fun setRustbucketSubagents(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean("rustbucketSubagents", value).apply()
     }
+
+    fun rustbucketLocalModelUrl(context: Context): String =
+        prefs(context).getString("rustbucketLocalModelUrl", "") ?: ""
+
+    fun setRustbucketLocalModelUrl(context: Context, value: String) {
+        prefs(context).edit().putString("rustbucketLocalModelUrl", value.trim()).apply()
+    }
 }

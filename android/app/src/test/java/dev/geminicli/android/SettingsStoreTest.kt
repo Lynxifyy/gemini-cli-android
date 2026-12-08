@@ -64,6 +64,14 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun rustbucketLocalModelEndpointPersists() {
+        SettingsStore.setRustbucketLocalModelUrl(context, "  http://127.0.0.1:8080  ")
+        assertEquals("http://127.0.0.1:8080", SettingsStore.rustbucketLocalModelUrl(context))
+        SettingsStore.setRustbucketLocalModelUrl(context, "")
+        assertEquals("", SettingsStore.rustbucketLocalModelUrl(context))
+    }
+
+    @Test
     fun taskStoreReadsTheActiveWorkspace() {
         val workspace = File(context.cacheDir, "task-workspace").apply { mkdirs() }
         SettingsStore.setActiveWorkspace(context, workspace.absolutePath)

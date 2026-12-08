@@ -86,12 +86,12 @@ class UiSmokeTest {
         compose.setContent { GeminiApp(actions) }
         compose.onNodeWithText("Rustbucket").performClick()
         compose.onNodeWithText(
-            "Rustbucket is standalone: 260 tools, a local Rust + C++ brain, fast code search, ground-truth symbol checks, build verification, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
+            "Rustbucket is standalone: 260 tools, two local brains, fast code search, ground-truth symbol checks, build verification, web research, image/video generation, and C# for 2D/3D work. It never calls Gemini or needs an API key. The reasoning core handles intent, planning, code synthesis, and conversation; the native Rust/C++ brain handles scans, AST, symbols, and fixes.",
         ).assertExists()
         compose.waitForIdle()
         val context = RuntimeEnvironment.getApplication()
         assert(SettingsStore.mode(context) == "rustbucket")
-        assert(SettingsStore.model(context) == "gemini-3.5-flash")
+        assert(SettingsStore.model(context) == "local-reasoner")
     }
 
     @Test

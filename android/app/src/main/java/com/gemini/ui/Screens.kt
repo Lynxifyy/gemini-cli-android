@@ -358,7 +358,7 @@ fun SettingsScreen(go: (String) -> Unit, state: RuntimeState, actions: UiActions
         Nav(Icons.Outlined.Folder, "Workspace files", "Files Gemini can read and edit") { go("workspace") }
         Nav(Icons.Outlined.Terminal, "Shell & tools", "TMPDIR, PATH and diagnostics") { go("shell") }
         Nav(Icons.Outlined.Terminal, "Terminal", "Advanced command runner") { go("terminal") }
-        Nav(Icons.Outlined.SmartToy, "Rustbucket", "Local brain, sub-agents and fallback") { go("rustbucket") }
+        Nav(Icons.Outlined.SmartToy, "Rustbucket", "Two local brains, no Gemini") { go("rustbucket") }
         Nav(Icons.Outlined.Lock, "Privacy & safety") { go("privacy") }
         Head("CLI")
         Nav(Icons.Outlined.Terminal, "Backend", if (state.ready) "127.0.0.1:${state.port}" else "starting…") { go("backend") }
@@ -972,25 +972,16 @@ fun LanguageScreen(back: () -> Unit) {
 @Composable
 fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
     val context = LocalContext.current
-    var localFirst by remember { mutableStateOf(SettingsStore.rustbucketLocalFirst(context)) }
     var subagents by remember { mutableStateOf(SettingsStore.rustbucketSubagents(context)) }
+    var localModelUrl by remember { mutableStateOf(SettingsStore.rustbucketLocalModelUrl(context)) }
     Page("Rustbucket", back) {
         val p = LocalPal.current
         Text(
-            "Rustbucket runs scans, reviews, searches and edits on-device with ground-truth symbol checks and build verification. Open-ended questions use a hosted model, with local fallback if it is unavailable.",
+            "Rustbucket runs two local brains: a reasoning core for intent, planning, code synthesis, conversation, and verification, plus the native Rust/C++ brain for scans, AST, symbols, and fixes. It never calls Gemini and needs no API key.",
             color = p.sub,
             fontSize = 13.sp,
         )
         Head("Brain")
-        ToggleRow(
-            Icons.Outlined.OfflineBolt,
-            "Local-first answers",
-            "Run scans, reviews, searches and plans without a hosted model",
-            localFirst,
-        ) {
-            localFirst = it
-            SettingsStore.setRustbucketLocalFirst(context, it)
-        }
         ToggleRow(
             Icons.Outlined.Hub,
             "Sub-agents",
@@ -1000,15 +991,25 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
             subagents = it
             SettingsStore.setRustbucketSubagents(context, it)
         }
-        Head("Tools")
-        Nav(Icons.Outlined.Terminal, "Terminal", "Run commands in the workspace") { go("terminal") }
-        Nav(Icons.Outlined.Storage, "Backend", "Loopback runtime status") { go("backend") }
-        Head("Fallback")
         Text(
-            "If the hosted model is rate-limited or unavailable, Rustbucket keeps the local answer and marks the turn as local. No retry loop.",
+            "Optional neural brain: point this at an OpenAI-compatible server such as llama.cpp or Ollama on 127.0.0.1. Leave blank to use the deterministic reasoning core alone.",
             color = p.sub,
             fontSize = 13.sp,
         )
+        OutlinedTextField(
+            value = localModelUrl,
+            onValueChange = {
+                localModelUrl = it
+                SettingsStore.setRustbucketLocalModelUrl(context, it)
+            },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            label = { Text("Local model endpoint (optional)") },
+            placeholder = { Text("http://127.0.0.1:8080") },
+            singleLine = true,
+        )
+        Head("Tools")
+        Nav(Icons.Outlined.Terminal, "Terminal", "Run commands in the workspace") { go("terminal") }
+        Nav(Icons.Outlined.Storage, "Backend", "Loopback runtime status") { go("backend") }
     }
 }
 

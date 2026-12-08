@@ -54,20 +54,21 @@ keep working offline with Rustbucket's local Rust + C++ brain.
 
 - **Real agent, not a wrapper.** Chat and Task modes run the actual Gemini CLI
   with tool use, streaming output, saved conversations, and file editing.
-- **Rustbucket local-first agent.** A separate on-device agent with a native
-  Rust brain, a C++ search helper, and **260 tools** (188 local `rb_*` tools).
-  Scans, reviews, searches, outlines, plans, test runs, and builds work without
-  a hosted model.
-- **Open-ended answers when you want them.** Conversational questions and deep
-  explanations use a hosted Gemini model with automatic model fallback. If the
-  model is unavailable, Rustbucket keeps working locally and says so clearly.
+- **Rustbucket never calls Gemini.** A separate on-device agent with two local
+  brains, a native Rust/C++ analyzer, and **260 tools** (188 local `rb_*`
+  tools). The reasoning core handles intent, planning, code synthesis,
+  conversation, and verification. The native brain handles scans, AST, symbols,
+  reviews, and fixes. No API key is required.
+- **Optional local neural brain.** Point Rustbucket at an OpenAI-compatible
+  server on `127.0.0.1` (llama.cpp, Ollama, or similar) to add a local model. If
+  no endpoint is configured, the deterministic reasoning core answers alone.
 - **Native Material 3 UI.** Chat, task sidebar, live tool cards, question cards,
   artifact previews, saved chats, search, and a first-run setup wizard.
 - **Three modes.**
   - **Chat** — ask, plan, and explain.
   - **Task** — edit files and run tools with a completion-focused prompt.
-  - **Rustbucket** — standalone local-first agent with its own warm black-orange
-    theme.
+  - **Rustbucket** — standalone two-brain agent with its own warm black-orange
+    theme; no Gemini calls.
 - **GitHub workspace.** Connect with GitHub App authorization or a personal
   access token, pick a repository, download a ZIP into an isolated workspace,
   edit, and push back.
@@ -86,7 +87,7 @@ keep working offline with Rustbucket's local Rust + C++ brain.
 3. Verify the checksum:
 
    ```bash
-   sha256sum -c GeminiCLI-1.11.0.apk.sha256
+   sha256sum -c GeminiCLI-1.12.0.apk.sha256
    ```
 
 4. Install the APK. Android 7.0 (API 24) or newer is required.
@@ -113,15 +114,23 @@ Rustbucket is the app's standalone agent. It does not start the Gemini CLI.
 
 ```
 User prompt
-  ├─ deterministic local intent (scan / review / search / outline / plan / tests)
-  │    └─ Rust brain + C++ index → answer, no quota
+  ├─ Reasoning Core
+  │    ├─ intent classification and conversation memory
+  │    ├─ workspace index + Tree-sitter AST retrieval
+  │    ├─ plan, complete code synthesis, and exact call-site checks
+  │    └─ verify_patch build/test gate
+  ├─ native Rust/C++ brain
+  │    ├─ scan, review, symbols, deep static analysis
+  │    └─ safe fixes and C++ index hot path
   ├─ media intent (image / chart / video)
   │    └─ local PNG, GIF, AVI, or MP4 writer → artifact card
-  └─ open-ended question
-       ├─ hosted Gemini model with workspace brief + 260 tools
-       └─ local fallback if the model is unavailable
+  └─ optional local neural model
+       └─ OpenAI-compatible endpoint on 127.0.0.1; never Gemini
 ```
 
+- **Reasoning Core:** `rustbucket-reasoner.js` classifies intent, retrieves real
+  files and symbols, plans edits, synthesizes complete code, keeps conversation
+  history, and enforces the verification gate. It runs entirely on device.
 - **Local brain:** `rust/rustbucket` scans the workspace, ranks files, finds
   symbols, builds a plan, and produces review findings.
 - **C++ helper:** `rust/rustbucket-cpp` provides a fast index and search hot
@@ -134,14 +143,15 @@ User prompt
   integration points; `project_profile` maps Compose, XML, ImGui, JNI, and
   reflection; `verify_patch` rejects placeholders and runs the build or tests
   before delivery.
-- **Workspace brief:** open-ended questions include a compact brief built from
-  the repository README, manifests, and top-level layout, so the first answer is
+- **Workspace brief:** the reasoning core retrieves the repository README,
+  manifests, source files, symbols, and AST outlines, so answers and plans are
   grounded in the actual project.
 
-Local-first means deterministic work stays local. It does not mean a small
-native binary pretends to be a general-purpose language model. Open-ended
-conversation needs a model; when one is unavailable, Rustbucket explains that
-and offers the local actions it can still perform.
+Rustbucket never sends a request to Gemini. The deterministic reasoning core
+covers open-ended prompts, architecture questions, plans, code generation, and
+conversation from the workspace itself. If you want neural generation on top,
+set a local model endpoint in Settings → Rustbucket; it stays on the device or
+on your own network.
 
 ## How it works
 

@@ -48,9 +48,7 @@ val Models = listOf(
 )
 
 val RustbucketModels = listOf(
-    ModelChoice("gemini-3.5-flash", "Rustbucket Flash", "Fast workspace agent"),
-    ModelChoice("gemini-3.1-pro-preview", "Rustbucket Pro", "Deeper reasoning"),
-    ModelChoice("gemini-3.5-flash-lite", "Rustbucket Lite", "Quick scans and fixes"),
+    ModelChoice("local-reasoner", "Two local brains", "Reasoning core + native Rust/C++"),
 )
 
 fun modelChoices(mode: String): List<ModelChoice> =
@@ -392,7 +390,7 @@ fun ChatScreen(
                     )
                 } else if (mode == "rustbucket") {
                     Text(
-                        "Rustbucket is standalone: 260 tools, a local Rust + C++ brain, fast code search, ground-truth symbol checks, build verification, web research, automatic model fallback, image/video generation, and C# for 2D/3D work. It never starts Gemini CLI.",
+                        "Rustbucket is standalone: 260 tools, two local brains, fast code search, ground-truth symbol checks, build verification, web research, image/video generation, and C# for 2D/3D work. It never calls Gemini or needs an API key. The reasoning core handles intent, planning, code synthesis, and conversation; the native Rust/C++ brain handles scans, AST, symbols, and fixes.",
                         color = p.sub,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(top = 8.dp),

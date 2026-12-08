@@ -13,30 +13,11 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createToolkit } = require('./rustbucket-tools.js');
 const { createToolkit: createMediaToolkit } = require('./rustbucket-media.js');
+const { createReasoningCore } = require('./rustbucket-reasoner.js');
 
 const data = workerData || {};
 const WORKSPACE = path.resolve(data.workspace || process.cwd());
-const API_KEY = String(data.apiKey || process.env.GEMINI_API_KEY || '');
-const MODEL = normalizeModel(data.model);
-const MAX_RUNTIME_MS = 45 * 60 * 1000;
 const MAX_TOOL_CHARS = 60_000;
-const FALLBACK_MODELS = [
-  'gemini-3.5-flash',
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-pro-preview',
-];
-const MODEL_CHAIN = [
-  ...new Set(
-    [
-      MODEL,
-      ...(Array.isArray(data.fallbackModels)
-        ? data.fallbackModels
-        : FALLBACK_MODELS),
-    ]
-      .map((item) => String(item || '').trim())
-      .filter(Boolean),
-  ),
-];
 const pendingArtifacts = [];
 const mutatedFiles = new Set();
 let changedThisTurn = false;
@@ -54,11 +35,6 @@ const SKIP = new Set([
   'dist',
   'out',
 ]);
-
-function normalizeModel(value) {
-  const id = String(value || '').trim();
-  return !id || id === 'auto' ? 'gemini-3.5-flash' : id;
-}
 
 function post(event) {
   try {
@@ -201,11 +177,73 @@ function runShell(command, timeoutMs = 120000) {
   });
 }
 
+function runCodeIntel(action, options = []) {
+  const root =
+    process.env.GEMINI_CODEINTEL_ROOT ||
+    path.join(
+      String(data.tools || process.env.GEMINI_TOOLS_BIN || ''),
+      'codeintel',
+    );
+  const script = path.join(root, 'codeintel.js');
+  if (!fs.existsSync(script)) {
+    return Promise.resolve(
+      JSON.stringify({
+        ok: false,
+        error: `code intelligence runtime is not installed at ${script}`,
+      }),
+    );
+  }
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [script, action, ...options, '--json'],
+      {
+        cwd: WORKSPACE,
+        env: Object.assign({}, process.env, {
+          AGENT_CWD: WORKSPACE,
+          GEMINI_WORKSPACE: WORKSPACE,
+          GEMINI_CODEINTEL_ROOT: root,
+          CODEINTEL_CWD: WORKSPACE,
+        }),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout = (stdout + String(chunk)).slice(0, 2 * 1024 * 1024);
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr = (stderr + String(chunk)).slice(0, 256 * 1024);
+    });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 120000);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      resolve(
+        JSON.stringify({ ok: false, error: error.message || String(error) }),
+      );
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const text = stdout.trim();
+      if (text) {
+        resolve(text);
+        return;
+      }
+      resolve(
+        JSON.stringify({
+          ok: false,
+          error: stderr.trim() || `codeintel exited ${code}`,
+        }),
+      );
+    });
+  });
+}
+
 function runRustbucket(action, extra = []) {
-  const bin = path.join(
-    String(data.tools || process.env.GEMINI_TOOLS_BIN || ''),
-    'rustbucket-native',
-  );
+  const tools = String(data.tools || process.env.GEMINI_TOOLS_BIN || '');
+  let bin = path.join(tools, 'rustbucket-native');
+  if (!fs.existsSync(bin)) bin = path.join(tools, 'rustbucket');
   if (!fs.existsSync(bin)) {
     return Promise.resolve(
       `Rustbucket native tool is not installed at ${bin}. Use the file and shell tools instead.`,
@@ -292,36 +330,6 @@ async function runNativeBrain(task, options = {}) {
     findings: [],
     matches: [],
   };
-}
-
-function localIntent(task) {
-  const text = String(task || '')
-    .trim()
-    .toLowerCase();
-  if (!text) return false;
-  const explicitLocal =
-    /\b(local brain|offline|without (?:an? )?(?:api|model)|no api key|local-only|do not use (?:the )?model)\b/.test(
-      text,
-    );
-  if (explicitLocal) return true;
-  if (data.localFirst === false) return false;
-  if (
-    /^(?:please\s+)?(?:run\s+)?(?:a\s+)?(?:quick\s+)?(?:scan|audit|review|status|overview|metrics?|stats|todos?|fixme|outline|symbols?|plan|task list|next steps?|fix whitespace|clean whitespace|search|find|locate|grep)\b/.test(
-      text,
-    )
-  ) {
-    return true;
-  }
-  if (
-    /^(?:please\s+)?(?:run|execute)\s+(?:the\s+)?(?:tests?|build|checks?)\b/.test(
-      text,
-    )
-  ) {
-    return true;
-  }
-  return /^(?:please\s+)?(?:create|generate|make|draw)\s+(?:an?\s+)?(?:image|picture|chart|video|animation)\b/.test(
-    text,
-  );
 }
 
 function buildRepoBrief() {
@@ -783,14 +791,14 @@ function conversationalFallback(task, reason) {
     /\b(repo|repository|project|workspace|codebase|this app|what is it|what does it do)\b/.test(
       lower,
     ) || /\b(tell me|explain|describe|summar)\b/.test(lower);
-  let answer = `I could not reach a hosted model (${reason || 'model unavailable'}). I am still running locally, so I can inspect files, search code, scan, review, plan, and run tools without quota.`;
+  let answer = `The local reasoning core hit an internal limit (${reason || 'local fallback'}). I can still inspect files, search code, scan, review, plan, and run tools without any hosted model.`;
   if (askAboutRepo && brief) {
     answer += `\n\nHere is the local repository brief:\n\n${brief}`;
     answer +=
       '\n\nAsk me to scan, review, search, or outline a file and I can do that entirely on-device.';
   } else {
     answer +=
-      '\n\nOpen-ended conversation needs a hosted model. Add a Gemini API key in Settings, or ask for a local scan, review, search, outline, or plan.';
+      '\n\nAsk me to explain, plan, search, review, build, or verify and I will answer from the local index, AST, and native Rust brain.';
   }
   return answer;
 }
@@ -964,6 +972,24 @@ async function executeToolInner(name, args) {
         await runCpp('diff', ['--a', inside(a), '--b', inside(b)]),
       );
     }
+    case 'ast_query': {
+      const options = [
+        pathArg(input),
+        '--mode',
+        String(input.mode || 'symbol'),
+        '--limit',
+        String(Math.max(1, Math.min(500, Number(input.limit) || 200))),
+      ];
+      if (input.query) options.push('--query', String(input.query));
+      if (input.language) options.push('--language', String(input.language));
+      return truncate(await runCodeIntel('ast', options));
+    }
+    case 'ast_diagnose': {
+      const options = [pathArg(input)];
+      if (input.deep) options.push('--deep');
+      if (input.language) options.push('--language', String(input.language));
+      return truncate(await runCodeIntel('diagnose', options));
+    }
     case 'verify_symbols':
       return verifySymbols(input);
     case 'file_context':
@@ -1034,6 +1060,54 @@ const BASE_TOOLS = [
           description: 'A single name to verify when symbols is omitted.',
         },
       },
+    },
+  },
+  {
+    name: 'ast_query',
+    description:
+      'Inspect the real syntax tree with Tree-sitter. Modes: symbol, definitions, calls, or query with a Tree-sitter query. Use this for structural understanding, not guessing.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        path: {
+          type: 'STRING',
+          description: 'File or directory relative to the workspace.',
+        },
+        mode: {
+          type: 'STRING',
+          description: 'symbol, definitions, calls, or query.',
+        },
+        query: {
+          type: 'STRING',
+          description: 'Tree-sitter query when mode is query.',
+        },
+        language: {
+          type: 'STRING',
+          description: 'Optional language override.',
+        },
+        limit: { type: 'NUMBER', description: 'Maximum results.' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'ast_diagnose',
+    description:
+      'Parse files with Tree-sitter and report syntax, balance, and language lint errors. Use before and after structural edits.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        path: {
+          type: 'STRING',
+          description: 'File or directory relative to the workspace.',
+        },
+        deep: { type: 'BOOLEAN', description: 'Run deep checks.' },
+        language: {
+          type: 'STRING',
+          description: 'Optional language override.',
+        },
+      },
+      required: ['path'],
     },
   },
   {
@@ -1228,180 +1302,6 @@ const BASE_TOOLS = [
 
 const TOOLS = BASE_TOOLS.concat(toolkit.tools, mediaToolkit.tools);
 
-const SYSTEM = [
-  'You are Rustbucket, a standalone autonomous coding and research agent running directly on Android.',
-  'You do not use Gemini CLI and you must not ask for or use it. Work with the tools provided.',
-  'GROUND TRUTH PROTOCOL: never write a package, class, function, method, variable, or resource name until verify_symbols or search_symbols confirms it exists in this workspace. If a symbol is not found, read the real file with file_context before writing anything.',
-  'Before any patch, call project_profile and file_context. Identify the exact existing call site, lifecycle hook, navigation entry, render loop, or event bus that the change must connect to. Never deliver a standalone file in a vacuum.',
-  'After every edit, call verify_patch. It scans changed files for placeholders, runs git diff --check, and compiles or tests the project. If it fails, fix the failure and run it again. Do not claim success without a passing check.',
-  'ANTI-PLACEHOLDER POLICY: write complete implementations. TODO, FIXME, HACK, insert logic here, your code here, omitted-code ellipses, unimplemented!(), todo!(), and stub returns are rejected automatically.',
-  'PLATFORM SAFETY: an unprivileged Android app cannot write oom_score_adj, kernel tunables, or other root-only paths. Prefer Android APIs and user-space fallbacks; never claim a privileged write will work.',
-  'Use list_files, read_file, search_text, verify_symbols, file_context, project_profile, and rustbucket_symbols to understand code; write_file, search_replace, and the edit tools to change it; verify_patch, run_tests, and run_build for verification.',
-  'Use web_search and web_fetch for research. Use csharp_project/unity_script/godot_project/monogame_project for 2D or 3D work.',
-  'Rustbucket Search is your fast code index: rustbucket_search, search_text, search_symbols, rustbucket_outline, and rustbucket_metrics.',
-  'Use rustbucket_cpp_index, rustbucket_cpp_search, rustbucket_cpp_symbols, and rustbucket_cpp_diff for the native C++ hot path. The local Rust brain can scan, review, plan, search, and generate without a hosted model.',
-  'Use rustbucket_deep for deep local reasoning and rustbucket_subagents for 20 parallel reviewers. Use the rb_* tools for text, files, images, chat, GitHub, and static analysis; they run locally and do not need a hosted model.',
-  'Write complete files, not fragments. For long files, write the first complete chunk with write_file and append the remaining complete chunks with append_file. Never leave placeholders or truncated code.',
-  'Create real media with create_image, create_chart, and create_video. Call show_file for every generated file, image, chart, or video the user should see.',
-  'Continue working through as many tool calls as the task needs. Do not stop early or invent a tool-call limit; finish the task, verify it, then answer.',
-  'Call show_file for every generated file or image the user should see. Use update_task for multi-step work.',
-  'Do not claim a check passed unless you actually ran it. Finish with a concise summary of changed files and checks.',
-].join(' ');
-
-function requestModel(contents, model, system) {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify({
-      contents,
-      systemInstruction: { parts: [{ text: system || SYSTEM }] },
-      tools: [{ functionDeclarations: TOOLS }],
-      toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-      generationConfig: { temperature: 0.15, maxOutputTokens: 32768 },
-    });
-    const base =
-      process.env.RUSTBUCKET_API_BASE ||
-      'https://generativelanguage.googleapis.com';
-    let url;
-    try {
-      url = new URL(
-        `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        base,
-      );
-    } catch (error) {
-      reject(error);
-      return;
-    }
-    const transport = url.protocol === 'http:' ? http : https;
-    const request = transport.request(
-      {
-        protocol: url.protocol,
-        hostname: url.hostname,
-        port: url.port || (url.protocol === 'http:' ? 80 : 443),
-        path: `${url.pathname}${url.search}`,
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'content-length': Buffer.byteLength(body),
-          'x-goog-api-key': API_KEY,
-        },
-      },
-      (response) => {
-        let raw = '';
-        response.on('data', (chunk) => {
-          raw = (raw + String(chunk)).slice(0, 8 * 1024 * 1024);
-        });
-        response.on('end', () => {
-          let parsed;
-          try {
-            parsed = JSON.parse(raw || '{}');
-          } catch {
-            reject(
-              new Error(
-                `Model returned invalid JSON (HTTP ${response.statusCode}).`,
-              ),
-            );
-            return;
-          }
-          if (
-            !response.statusCode ||
-            response.statusCode < 200 ||
-            response.statusCode >= 300
-          ) {
-            const message =
-              (parsed.error && (parsed.error.message || parsed.error.status)) ||
-              `HTTP ${response.statusCode}`;
-            const error = new Error(`Rustbucket model error: ${message}`);
-            error.status = response.statusCode;
-            error.body = raw;
-            reject(error);
-            return;
-          }
-          resolve(parsed);
-        });
-      },
-    );
-    request.setTimeout(180000, () =>
-      request.destroy(new Error('Rustbucket model timed out.')),
-    );
-    request.on('error', reject);
-    request.write(body);
-    request.end();
-  });
-}
-
-function imagePart(attachment) {
-  if (!attachment || !attachment.path || !attachment.isImage) return null;
-  try {
-    const absolute = path.resolve(WORKSPACE, String(attachment.path));
-    const stat = fs.statSync(absolute);
-    if (!stat.isFile() || stat.size > 8 * 1024 * 1024) return null;
-    const ext = path.extname(absolute).toLowerCase();
-    if (ext === '.svg') return null;
-    const mime =
-      ext === '.png'
-        ? 'image/png'
-        : ext === '.webp'
-          ? 'image/webp'
-          : ext === '.gif'
-            ? 'image/gif'
-            : ext === '.bmp'
-              ? 'image/bmp'
-              : 'image/jpeg';
-    return {
-      text: `Attached image: ${attachment.name || path.basename(absolute)}`,
-      inlineData: {
-        mimeType: mime,
-        data: fs.readFileSync(absolute).toString('base64'),
-      },
-    };
-  } catch {
-    return null;
-  }
-}
-
-function isFallbackError(error) {
-  const status = Number(error && error.status) || 0;
-  if (status === 401 || status === 403) return false;
-  const message = String((error && error.message) || error || '');
-  return (
-    status === 404 ||
-    status === 408 ||
-    status === 429 ||
-    status >= 500 ||
-    /high demand|quota|resource_exhausted|overloaded|not found|no quota|limit:\s*0|unsupported model|not available|temporarily/i.test(
-      message,
-    )
-  );
-}
-
-function friendlyError(error) {
-  const message = String(
-    (error && error.message) || error || 'Rustbucket failed.',
-  );
-  if (
-    /high demand|quota|resource_exhausted|overloaded|limit:\s*0|\b429\b|\b503\b/i.test(
-      message,
-    )
-  ) {
-    return `Rustbucket tried ${MODEL_CHAIN.join(', ')} and the hosted models were rate-limited or unavailable. The local Rust brain also could not finish this request. Try a scan, review, search, or plan locally, or add a paid API key in Settings → API key.`;
-  }
-  return message;
-}
-
-function textAttachmentPart(attachment) {
-  if (!attachment || !attachment.path || attachment.isImage) return null;
-  try {
-    const absolute = path.resolve(WORKSPACE, String(attachment.path));
-    const rel = path.relative(WORKSPACE, absolute);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
-    const stat = fs.statSync(absolute);
-    if (!stat.isFile() || stat.size > 64 * 1024) return null;
-    const text = fs.readFileSync(absolute, 'utf8');
-    return `Attached file: ${attachment.name || path.basename(absolute)}\n\n${text}`;
-  } catch {
-    return null;
-  }
-}
-
 async function emitText(text) {
   const value = String(text || '');
   if (!value) return;
@@ -1491,19 +1391,6 @@ async function localAnswer(task, reason = '') {
     post({ type: 'result', status: 'success' });
     return;
   }
-  const fallbackMode = /no api key|model unavailable/i.test(
-    String(reason || ''),
-  );
-  if (fallbackMode && !localIntent(task)) {
-    const answer = conversationalFallback(task, reason);
-    await emitText(answer);
-    post({
-      type: 'notice',
-      message: 'Answered locally; no hosted model was available.',
-    });
-    post({ type: 'result', status: 'success' });
-    return;
-  }
   const media = localMediaRequest(task);
   if (media) {
     const start = pendingArtifacts.length;
@@ -1523,27 +1410,33 @@ async function localAnswer(task, reason = '') {
     post({ type: 'result', status: 'success' });
     return;
   }
-  const deepWanted =
-    /\b(deep|reason|static|bug|review|audit|wouldn'?t work|would not work|game|app|100%|accuracy)\b/i.test(
-      task,
+  const core = createReasoningCore({
+    workspace: WORKSPACE,
+    toolkit,
+    executeTool,
+    runRustbucket,
+    history: Array.isArray(data.history) ? data.history : [],
+    localModelUrl: data.localModelUrl,
+    tools: TOOLS,
+  });
+  let answer = '';
+  try {
+    answer = String((await core.respond(task, { reason })) || '').trim();
+  } catch (error) {
+    note(
+      `[rustbucket] reasoning core failed: ${error && error.message ? error.message : error}`,
     );
-  const local = deepWanted
-    ? {
-        answer: await runRustbucket('deep', ['--task', String(task)]),
-        plan: [],
-        findings: [],
-        matches: [],
-      }
-    : await runNativeBrain(task, {
-        runChecks: wantsChecks(task),
-        applyFix: wantsApplyFix(task),
-      });
-  let answer = String((local && local.answer) || '').trim();
-  if (!answer) {
-    answer =
-      'Rustbucket local brain could not read the workspace. Check that the workspace is accessible and try a scan or search.';
   }
-  if (reason) answer = `Rustbucket local brain (${reason})\n\n${answer}`;
+  if (!answer) {
+    const local = await runNativeBrain(task, {
+      runChecks: wantsChecks(task),
+      applyFix: wantsApplyFix(task),
+    });
+    answer =
+      String((local && local.answer) || '').trim() ||
+      conversationalFallback(task, reason);
+  }
+  if (reason) answer = `Rustbucket Reasoning Core (${reason})\n\n${answer}`;
   const generated = answer.match(/(?:^|\n)generated\s+([^\s`]+)/i);
   if (generated) {
     try {
@@ -1567,230 +1460,17 @@ async function localAnswer(task, reason = '') {
   post({ type: 'result', status: 'success' });
 }
 
-function localFallbackWorthy(error) {
-  const status = Number(error && error.status) || 0;
-  const message = String((error && error.message) || error || '');
-  return (
-    status >= 400 ||
-    /model|quota|rate|429|503|timed out|network|socket|ECONN|API key|high demand|overloaded|unavailable|blocked|safety|deadline|45 minutes/i.test(
-      message,
-    )
-  );
-}
-
 async function main() {
   const promptText = String(data.prompt || '').trim();
-  const localOnly =
-    data.localOnly === true || process.env.RUSTBUCKET_LOCAL_ONLY === '1';
-  if (localOnly || localIntent(promptText)) {
-    await localAnswer(
-      promptText,
-      localOnly ? 'local-only mode' : 'local intent detected',
-    );
-    return;
-  }
-  if (!API_KEY) {
-    await localAnswer(promptText, 'no API key configured');
-    return;
-  }
-  const contents = [];
-  const history = Array.isArray(data.history) ? data.history : [];
-  for (const item of history.slice(-24)) {
-    const prompt = String((item && item.prompt) || '').trim();
-    const answer = String((item && item.answer) || '').trim();
-    if (prompt) contents.push({ role: 'user', parts: [{ text: prompt }] });
-    if (answer) contents.push({ role: 'model', parts: [{ text: answer }] });
-  }
-  const userParts = [{ text: String(data.prompt || '') }];
-  const attachments = Array.isArray(data.attachments)
-    ? data.attachments.slice(0, 8)
-    : [];
-  for (const attachment of attachments) {
-    const part = imagePart(attachment);
-    if (part) {
-      userParts.push({ text: part.text }, { inlineData: part.inlineData });
-      continue;
-    }
-    const textPart = textAttachmentPart(attachment);
-    if (textPart) userParts.push({ text: textPart });
-  }
-  contents.push({ role: 'user', parts: userParts });
+  const reason =
+    data.localOnly === true || process.env.RUSTBUCKET_LOCAL_ONLY === '1'
+      ? 'local-only mode'
+      : 'two local brains';
+  await localAnswer(promptText, reason);
+}
 
-  const gameRequest =
-    /\b(2d|3d|game|unity|godot|monogame|shader|sprite|mesh|gltf)\b/i.test(
-      String(data.prompt || ''),
-    );
-  const repoBrief = buildRepoBrief();
-  const contextInstruction = repoBrief
-    ? `\n\nLocal workspace brief (already read from disk; use it, do not merely repeat it):\n${repoBrief}`
-    : '';
-  const system = gameRequest
-    ? `${SYSTEM} This request is 2D or 3D work: use the C# tools (csharp_project, unity_script, godot_project, monogame_project, shader_file) instead of inventing another stack.${contextInstruction}`
-    : `${SYSTEM}${contextInstruction}`;
-  let finalText = '';
-  let modelIndex = 0;
-  let gateRuns = 0;
-  const deadline = Date.now() + MAX_RUNTIME_MS;
-  try {
-    for (let step = 0; ; step++) {
-      if (Date.now() > deadline) {
-        throw new Error(
-          'Rustbucket stopped after 45 minutes. Ask it to continue from the current workspace state.',
-        );
-      }
-      let response;
-      let lastError;
-      for (let attempt = modelIndex; attempt < MODEL_CHAIN.length; attempt++) {
-        try {
-          response = await requestModel(contents, MODEL_CHAIN[attempt], system);
-          modelIndex = attempt;
-          break;
-        } catch (error) {
-          lastError = error;
-          if (!isFallbackError(error) || attempt === MODEL_CHAIN.length - 1)
-            throw error;
-          note(
-            `[rustbucket] ${MODEL_CHAIN[attempt]} unavailable: ${error.message}`,
-          );
-          post({
-            type: 'notice',
-            message: `Rustbucket switched to ${MODEL_CHAIN[attempt + 1]} because ${MODEL_CHAIN[attempt]} was unavailable.`,
-          });
-        }
-      }
-      if (!response)
-        throw lastError || new Error('Rustbucket could not reach a model.');
-      const blocked =
-        response.promptFeedback && response.promptFeedback.blockReason;
-      if (blocked) throw new Error(`Rustbucket request blocked: ${blocked}`);
-      const candidate = response.candidates && response.candidates[0];
-      if (!candidate)
-        throw new Error('Rustbucket model returned no candidates.');
-      const parts = (candidate.content && candidate.content.parts) || [];
-      const calls = parts.filter((part) => part && part.functionCall);
-      const text = parts
-        .filter((part) => part && typeof part.text === 'string')
-        .map((part) => part.text)
-        .join('\n')
-        .trim();
-      if (!calls.length) {
-        if (changedThisTurn && !verifiedThisTurn && gateRuns < 2) {
-          gateRuns++;
-          post({
-            type: 'notice',
-            message:
-              'Verification gate: files changed without a passing build or test. Running verify_patch now.',
-          });
-          let verification = '';
-          post({
-            type: 'tool_use',
-            tool_name: 'verify_patch',
-            parameters: { build: true },
-          });
-          try {
-            verification = await executeTool('verify_patch', { build: true });
-          } catch (error) {
-            verification = `error: ${error && error.message ? error.message : error}`;
-          }
-          post({
-            type: 'tool_result',
-            output: truncate(verification),
-            artifacts: [],
-          });
-          let parsed = null;
-          try {
-            parsed = JSON.parse(verification);
-          } catch {
-            parsed = null;
-          }
-          if (!parsed || parsed.passed === false) {
-            verifiedThisTurn = false;
-            contents.push({
-              role: 'user',
-              parts: [
-                {
-                  text: `Automatic verification gate failed. Fix the reported problems, then run verify_patch again. Do not deliver unverified or placeholder code.
-
-${verification}`,
-                },
-              ],
-            });
-            continue;
-          }
-          verifiedThisTurn = true;
-          contents.push({
-            role: 'user',
-            parts: [
-              {
-                text: `Automatic verification gate passed. Summarize the changed files and the checks that ran.
-
-${verification}`,
-              },
-            ],
-          });
-          continue;
-        }
-        if (changedThisTurn && !verifiedThisTurn && gateRuns >= 2) {
-          post({
-            type: 'notice',
-            message:
-              'Verification still failed after two automatic checks. The final answer is marked unverified.',
-          });
-          finalText = `Warning: the verification gate did not pass. Treat these changes as unverified until the build or test failure is fixed.\n\n${
-            text ||
-            finalText ||
-            'Rustbucket finished without a written summary.'
-          }`;
-          break;
-        }
-        finalText =
-          text || finalText || 'Rustbucket finished without a written summary.';
-        break;
-      }
-      contents.push({ role: 'model', parts });
-      if (text) {
-        finalText = text;
-        await emitText(text.endsWith('\n') ? text : `${text}\n`);
-      }
-      const responses = [];
-      for (const part of calls) {
-        const call = part.functionCall;
-        const name = String(call.name || 'tool');
-        const args =
-          call.args && typeof call.args === 'object' ? call.args : {};
-        post({ type: 'tool_use', tool_name: name, parameters: args });
-        const artifactStart = pendingArtifacts.length;
-        let output;
-        try {
-          output = truncate(await executeTool(name, args));
-        } catch (error) {
-          output = `error: ${error && error.message ? error.message : error}`;
-        }
-        post({
-          type: 'tool_result',
-          output,
-          artifacts: pendingArtifacts.slice(artifactStart),
-        });
-        responses.push({
-          functionResponse: { name, response: { result: output } },
-        });
-      }
-      contents.push({ role: 'user', parts: responses });
-    }
-    if (!finalText)
-      finalText = 'Rustbucket finished without a final written summary.';
-    await emitText(finalText);
-    post({ type: 'result', status: 'success' });
-  } catch (error) {
-    if (localFallbackWorthy(error)) {
-      note(
-        `[rustbucket] model path failed: ${error && error.message ? error.message : error}`,
-      );
-      await localAnswer(promptText, 'model unavailable; local fallback');
-      return;
-    }
-    throw error;
-  }
+function localError(error) {
+  return String((error && error.message) || error || 'Rustbucket failed.');
 }
 
 process.env.GEMINI_WORKSPACE = WORKSPACE;
@@ -1800,5 +1480,5 @@ process.env.RUSTBUCKET_ACTIVE = '1';
 
 main().catch((error) => {
   note(`[rustbucket] ${error && error.stack ? error.stack : error}`);
-  fail(friendlyError(error));
+  fail(localError(error));
 });

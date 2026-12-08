@@ -471,6 +471,7 @@ function handleChat(req, res) {
           workspace,
           githubToken,
           localFirst: body.localFirst !== false,
+          localModelUrl: body.localModelUrl || '',
           subagents: body.subagents !== false,
           attachments,
           history,

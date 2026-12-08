@@ -10,13 +10,14 @@ ADB session is needed after installation.
 - Native Jetpack Compose Material 3 chat UI with streaming responses and a
   first-run setup wizard for model and tool approval.
 - Chat, Task, and Rustbucket modes. Task mode runs the CLI with tools enabled
-  and a task-completion prompt. Rustbucket mode runs Rustbucket's own
-  local-first agent with a warm black-orange theme, a native Rust brain and C++
-  search helper, 260 workspace/research/media tools, automatic model fallback, a
-  ranked code index, image input, and PNG/GIF/AVI/MP4 generation.
+  and a task-completion prompt. Rustbucket mode runs Rustbucket's own standalone
+  two-brain agent with a warm black-orange theme: a local reasoning core plus a
+  native Rust/C++ brain, 260 workspace/research/media tools, a ranked code
+  index, Tree-sitter AST checks, image input, and PNG/GIF/AVI/MP4 generation. It
+  never calls Gemini.
 - Model picker with the real Gemini CLI models (`auto`, Gemini 3.5 Flash, Gemini
   3.1 Pro, Gemini 3.5 Flash Lite, Gemma 4) and a custom model ID field.
-  Rustbucket mode has its own Flash, Pro, and Lite choices.
+  Rustbucket mode uses its local reasoning core and has no Gemini model picker.
 - Local saved chats with search, resume, delete, export, and a save-history
   toggle.
 - File import through the Android document picker; imported files are placed in
@@ -24,17 +25,19 @@ ADB session is needed after installation.
 - Google sign-in with optional Google Drive app-data chat backup, and GitHub App
   user authorization (personal access token fallback) for repository workspace
   download/push tools.
-- Rustbucket: a standalone local-first coding brain. `rustbucket assist` runs
-  the native Rust audit, while Rustbucket mode in the app runs Rustbucket's own
-  local Rust brain, C++ search helper, and optional model loop; it never starts
-  the CLI. Local scans, reviews, searches, plans, code examples, and template
-  generation work without an API key. Rustbucket Search indexes the workspace
-  for ranked search, symbols, outlines, and metrics; 260 tools cover editing,
-  git, tests, web research, archives, C#/Unity/Godot/MonoGame, shaders,
-  image/chart/video generation (MP4/WebM via ffmpeg, AVI/GIF fallback), and
-  Android project inspection. Before writing code it verifies symbols with
-  `verify_symbols`, reads exact call sites with `file_context`, and runs
-  `verify_patch` after edits; placeholders and failing builds are rejected.
+- Rustbucket: a standalone two-brain coding agent. `rustbucket assist` runs the
+  native Rust audit, while Rustbucket mode in the app runs the local reasoning
+  core plus the native Rust/C++ brain; it never starts the CLI and never calls
+  Gemini. Intent classification, planning, code synthesis, conversation, scans,
+  reviews, searches, and verification work without an API key. An optional
+  OpenAI-compatible endpoint can add a local neural model. Rustbucket Search
+  indexes the workspace for ranked search, symbols, outlines, and metrics; 260
+  tools cover editing, git, tests, web research, archives,
+  C#/Unity/Godot/MonoGame, shaders, image/chart/video generation (MP4/WebM via
+  ffmpeg, AVI/GIF fallback), and Android project inspection. Before writing code
+  it verifies symbols with `verify_symbols`, reads exact call sites with
+  `file_context`, and runs `verify_patch` after edits; placeholders and failing
+  builds are rejected.
 - Live task sidebar for agent tools, live question cards, generated-file cards
   with preview/download actions, and in-app file previews.
 - Repository picker with search, private-repo badges, safe ZIP extraction, and
@@ -59,7 +62,7 @@ MainActivity (Java)
        - serves a token-gated /chat SSE endpoint on 127.0.0.1
   -> chat-worker.js (Chat/Task) or rustbucket-chat-worker.js (Rustbucket)
        - Chat/Task: one headless Gemini CLI turn with stream-json output
-       - Rustbucket: local-first Rust/C++ brain, optional model loop, 260 tools, model fallback, and media input/output
+       - Rustbucket: reasoning core + native Rust/C++ brain, 260 tools, Tree-sitter AST, verification, optional local model endpoint, and media input/output
   -> ChatClient (Kotlin)
        - streams events into the Compose UI
 ```
