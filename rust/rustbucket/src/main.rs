@@ -454,11 +454,14 @@ fn symbols(files: &[FileInfo], query: &str, limit: usize) -> Vec<(String, usize,
 
 fn outline(files: &[FileInfo], target: &str) -> Option<(String, usize, Vec<(usize, String)>)> {
     let target = target.trim_start_matches("./");
-    files.iter().find(|file| file.rel == target).and_then(|file| {
-        file.text
-            .as_ref()
-            .map(|text| (file.rel.clone(), file.lines, symbols_from(text)))
-    })
+    files
+        .iter()
+        .find(|file| file.rel == target)
+        .and_then(|file| {
+            file.text
+                .as_ref()
+                .map(|text| (file.rel.clone(), file.lines, symbols_from(text)))
+        })
 }
 
 fn metrics(files: &[FileInfo]) -> (usize, u64, usize, usize, usize) {
@@ -714,7 +717,12 @@ Send the same `<t:...>` text through the Discord API. Do not use a self-bot. Use
                 .into(),
         );
     }
-    if lower.contains("google") && (lower.contains("403") || lower.contains("access_denied") || lower.contains("verification") || lower.contains("sign in")) {
+    if lower.contains("google")
+        && (lower.contains("403")
+            || lower.contains("access_denied")
+            || lower.contains("verification")
+            || lower.contains("sign in"))
+    {
         return Some(
             "That Google error is an OAuth consent-screen block, not a Rustbucket bug. Google is saying the app is still in Testing and the signed-in account is not an approved test user.\n\n\
 Fix it in the Google Cloud project that owns the OAuth client:\n\
@@ -726,7 +734,9 @@ The app can still be used without Google. GitHub sign-in, local chats, Rustbucke
                 .into(),
         );
     }
-    if lower.contains("github") && (lower.contains("token") || lower.contains("pat") || lower.contains("app")) {
+    if lower.contains("github")
+        && (lower.contains("token") || lower.contains("pat") || lower.contains("app"))
+    {
         return Some(
             "Rustbucket can use a GitHub personal access token or the GitHub App session already stored by the Android app. The token is passed to the worker as `GITHUB_TOKEN`; it is never printed in tool output.\n\n\
 For a fine-grained PAT, grant only the repositories you need and these permissions: Contents (read/write), Pull requests (read/write), Issues (read/write), Actions (read), Metadata (read).\n\
@@ -742,15 +752,33 @@ fn deep_findings(files: &[FileInfo]) -> Vec<String> {
     let patterns = [
         ("!!", "Kotlin non-null assertion can crash at runtime"),
         ("lateinit", "lateinit must be initialized before use"),
-        ("GlobalScope", "GlobalScope can leak work past the screen lifecycle"),
-        ("runBlocking", "runBlocking on the main thread can freeze the UI"),
-        ("Dispatchers.Main", "main-thread dispatcher: check blocking work"),
+        (
+            "GlobalScope",
+            "GlobalScope can leak work past the screen lifecycle",
+        ),
+        (
+            "runBlocking",
+            "runBlocking on the main thread can freeze the UI",
+        ),
+        (
+            "Dispatchers.Main",
+            "main-thread dispatcher: check blocking work",
+        ),
         ("innerHTML", "HTML sink: sanitize untrusted input"),
-        ("dangerouslySetInnerHTML", "React HTML sink: sanitize untrusted input"),
-        ("document.write", "document.write can break rendering and enable XSS"),
+        (
+            "dangerouslySetInnerHTML",
+            "React HTML sink: sanitize untrusted input",
+        ),
+        (
+            "document.write",
+            "document.write can break rendering and enable XSS",
+        ),
         ("JSON.parse(", "unguarded JSON.parse can throw"),
         ("catch {}", "empty catch hides failures"),
-        ("catch (", "catch block: verify it does not swallow the error"),
+        (
+            "catch (",
+            "catch block: verify it does not swallow the error",
+        ),
         ("unwrap()", "Rust panic risk on a fallible value"),
         ("expect(", "Rust panic risk on a fallible value"),
         ("unsafe {", "Rust unsafe block needs a safety argument"),
@@ -759,13 +787,31 @@ fn deep_findings(files: &[FileInfo]) -> Vec<String> {
         ("gets(", "C++ unsafe input function"),
         ("memcpy(", "C++ memory copy: verify destination size"),
         ("new ", "C++ raw allocation: verify ownership"),
-        ("delete ", "C++ manual delete: verify ownership and double-free"),
-        ("setOnClickListener", "Android click listener: check lifecycle and duplicate registration"),
-        ("LaunchedEffect", "Compose effect: check keys and cancellation"),
-        ("remember {", "Compose state: check whether it should be remembered"),
+        (
+            "delete ",
+            "C++ manual delete: verify ownership and double-free",
+        ),
+        (
+            "setOnClickListener",
+            "Android click listener: check lifecycle and duplicate registration",
+        ),
+        (
+            "LaunchedEffect",
+            "Compose effect: check keys and cancellation",
+        ),
+        (
+            "remember {",
+            "Compose state: check whether it should be remembered",
+        ),
         ("allowBackup", "Android backup setting may expose app data"),
-        ("usesCleartextTraffic", "Android cleartext traffic may expose data"),
-        ("exported=\"true\"", "Android exported component needs permission protection"),
+        (
+            "usesCleartextTraffic",
+            "Android cleartext traffic may expose data",
+        ),
+        (
+            "exported=\"true\"",
+            "Android exported component needs permission protection",
+        ),
     ];
     let mut out = Vec::new();
     for file in files {
@@ -807,21 +853,39 @@ fn runtime_model(files: &[FileInfo]) -> String {
     let mut has_cpp = false;
     for file in files {
         let rel = file.rel.to_lowercase();
-        has_android |= rel.contains("androidmanifest") || rel.ends_with(".kt") || rel.ends_with(".java");
-        has_unity |= rel.ends_with(".unity") || rel.contains("projectsettings") || rel.ends_with(".cs");
+        has_android |=
+            rel.contains("androidmanifest") || rel.ends_with(".kt") || rel.ends_with(".java");
+        has_unity |=
+            rel.ends_with(".unity") || rel.contains("projectsettings") || rel.ends_with(".cs");
         has_godot |= rel.ends_with("project.godot") || rel.ends_with(".gd");
         has_web |= rel.ends_with(".html") || rel.ends_with(".js") || rel.ends_with(".ts");
         has_rust |= rel.ends_with(".rs");
         has_cpp |= rel.ends_with(".cpp") || rel.ends_with(".cc") || rel.ends_with(".hpp");
     }
     let mut kinds = Vec::new();
-    if has_android { kinds.push("Android/Kotlin/Java app"); }
-    if has_unity { kinds.push("Unity/C# game"); }
-    if has_godot { kinds.push("Godot game"); }
-    if has_web { kinds.push("web app"); }
-    if has_rust { kinds.push("Rust program"); }
-    if has_cpp { kinds.push("C++ program"); }
-    if kinds.is_empty() { "plain text or unknown project".into() } else { kinds.join(" + ") }
+    if has_android {
+        kinds.push("Android/Kotlin/Java app");
+    }
+    if has_unity {
+        kinds.push("Unity/C# game");
+    }
+    if has_godot {
+        kinds.push("Godot game");
+    }
+    if has_web {
+        kinds.push("web app");
+    }
+    if has_rust {
+        kinds.push("Rust program");
+    }
+    if has_cpp {
+        kinds.push("C++ program");
+    }
+    if kinds.is_empty() {
+        "plain text or unknown project".into()
+    } else {
+        kinds.join(" + ")
+    }
 }
 
 fn deep_review(root: &Path, task: &str) -> String {
@@ -923,12 +987,16 @@ fn brain_answer(root: &Path, task: &str) -> String {
         || lower.contains("security")
     {
         if findings.is_empty() {
-            return "Rustbucket local review found no high-signal panic, secret, unsafe, or destructive-command patterns.".into();
+            return format!(
+                "Rustbucket local review found no high-signal panic, secret, unsafe, or destructive-command patterns.{}",
+                skill_suffix(root, task)
+            );
         }
         let mut out = format!("Rustbucket local review: {} finding(s).\n", findings.len());
         for finding in findings.iter().take(40) {
             out.push_str(&format!("- {}\n", finding));
         }
+        out.push_str(&skill_suffix(root, task));
         return out;
     }
     if lower.contains("todo") || lower.contains("fixme") {
@@ -963,12 +1031,13 @@ fn brain_answer(root: &Path, task: &str) -> String {
     if lower.contains("plan") || lower.contains("next step") || lower.contains("task list") {
         let plan = plan(&files, &findings, task);
         return format!(
-            "Rustbucket local plan:\n{}",
+            "Rustbucket local plan:\n{}{}",
             plan.iter()
                 .enumerate()
                 .map(|(index, item)| format!("{}. {}", index + 1, item))
                 .collect::<Vec<_>>()
-                .join("\n")
+                .join("\n"),
+            skill_suffix(root, task)
         );
     }
     if lower.contains("fix") || lower.contains("clean") || lower.contains("whitespace") {
@@ -1043,17 +1112,19 @@ fn brain_answer(root: &Path, task: &str) -> String {
         for hit in &hits {
             out.push_str(&format!("- {}:{}: {}\n", hit.path, hit.line, hit.snippet));
         }
+        out.push_str(&skill_suffix(root, task));
         return out;
     }
     let plan = plan(&files, &findings, task);
     format!(
-        "Rustbucket local brain answered without a hosted model.\n\n{}\n\nSuggested next steps:\n{}",
+        "Rustbucket local brain answered without a hosted model.\n\n{}\n\nSuggested next steps:\n{}{}",
         summary(&files),
         plan.iter()
             .enumerate()
             .map(|(index, item)| format!("{}. {}", index + 1, item))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n"),
+        skill_suffix(root, task)
     )
 }
 
@@ -1163,21 +1234,22 @@ fn generate(root: &Path, template: &str, path: &str, name: &str) -> String {
             "README.md",
         ),
     };
-    let final_path = if path.is_empty()
-        || path.ends_with('/')
-        || Path::new(path).extension().is_none()
-    {
-        file.join(default_name)
-    } else {
-        file
-    };
+    let final_path =
+        if path.is_empty() || path.ends_with('/') || Path::new(path).extension().is_none() {
+            file.join(default_name)
+        } else {
+            file
+        };
     if let Some(parent) = final_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
     match fs::write(&final_path, body) {
         Ok(_) => format!(
             "generated {}",
-            final_path.strip_prefix(root).unwrap_or(&final_path).display()
+            final_path
+                .strip_prefix(root)
+                .unwrap_or(&final_path)
+                .display()
         ),
         Err(error) => format!("could not generate {}: {}", final_path.display(), error),
     }
@@ -1231,6 +1303,88 @@ fn subagents(root: &Path, task: &str) -> String {
                 ));
             }
             Err(error) => out.push_str(&format!("\n## {} failed: {}\n", role, error)),
+        }
+    }
+    out
+}
+
+fn skill_files(root: &Path) -> Vec<(String, String, u64)> {
+    let dir = root.join(".agents").join("skills");
+    let mut out = Vec::new();
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let file = path.join("SKILL.md");
+        if !file.is_file() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let rel = file
+            .strip_prefix(root)
+            .unwrap_or(&file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let bytes = fs::metadata(&file).map(|meta| meta.len()).unwrap_or(0);
+        out.push((name, rel, bytes));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
+}
+
+fn read_skill(root: &Path, name: &str) -> Option<(String, String)> {
+    let file = root
+        .join(".agents")
+        .join("skills")
+        .join(name)
+        .join("SKILL.md");
+    let body = fs::read_to_string(file).ok()?;
+    Some((name.to_string(), body))
+}
+
+fn matching_skills(root: &Path, task: &str) -> Vec<(String, String)> {
+    let terms = task
+        .to_lowercase()
+        .split(|ch: char| !ch.is_alphanumeric() && ch != '_')
+        .filter(|term| term.len() >= 3)
+        .map(|term| term.to_string())
+        .collect::<Vec<_>>();
+    let mut scored = Vec::new();
+    for (name, _path, _bytes) in skill_files(root) {
+        if let Some((_, body)) = read_skill(root, &name) {
+            let haystack = format!("{}\n{}", name, body).to_lowercase();
+            let score = terms
+                .iter()
+                .filter(|term| haystack.contains(term.as_str()))
+                .count();
+            if score > 0 {
+                scored.push((score, name, body));
+            }
+        }
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored
+        .into_iter()
+        .take(3)
+        .map(|(_, name, body)| (name, body))
+        .collect()
+}
+
+fn skill_suffix(root: &Path, task: &str) -> String {
+    let skills = matching_skills(root, task);
+    if skills.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\n\nImported skills:\n");
+    for (name, body) in skills {
+        out.push_str(&format!("\n## {}\n", name));
+        for line in body.lines().take(18) {
+            out.push_str(line);
+            out.push('\n');
         }
     }
     out
@@ -1467,6 +1621,47 @@ fn main() {
         "credit" => println!(
             "Rustbucket is a native Rust local coding brain plus tool agent. Credit it as \"Rustbucket helped with this.\""
         ),
+        "skills" => {
+            let values = skill_files(&root);
+            if has("--json") {
+                println!(
+                    "[{}]",
+                    values
+                        .iter()
+                        .map(|(name, path, bytes)| format!(
+                            "{{\"name\":\"{}\",\"path\":\"{}\",\"bytes\":{}}}",
+                            json(name),
+                            json(path),
+                            bytes
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+            } else if values.is_empty() {
+                println!("Rustbucket skills: none imported.");
+            } else {
+                for (name, path, bytes) in values {
+                    println!("{} ({} bytes) {}", name, bytes, path);
+                }
+            }
+        }
+        "skill" => {
+            let name = arg("--name").unwrap_or_default();
+            match read_skill(&root, &name) {
+                Some((name, body)) => {
+                    if has("--json") {
+                        println!(
+                            "{{\"name\":\"{}\",\"body\":\"{}\"}}",
+                            json(&name),
+                            json(&body)
+                        );
+                    } else {
+                        println!("{}", body);
+                    }
+                }
+                None => println!("skill not found: {}", name),
+            }
+        }
         "version" => println!("rustbucket {}", VERSION),
         _ => {
             println!("Rustbucket: native local coding brain (v{})", VERSION);
@@ -1484,7 +1679,50 @@ fn main() {
             println!("  rustbucket fix [--workspace DIR]");
             println!("  rustbucket assist [--task TEXT] [--run-checks] [--fix]");
             println!("  rustbucket task --name NAME [--progress 0-100] [--status running|done]");
+            println!("  rustbucket skills [--json]");
+            println!("  rustbucket skill --name NAME [--json]");
             println!("  rustbucket version");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_workspace() -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("rustbucket-test-{}-{}", std::process::id(), stamp))
+    }
+
+    #[test]
+    fn discovers_and_matches_skills() {
+        let root = temp_workspace();
+        let skill_dir = root.join(".agents").join("skills").join("reviewer");
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            "# Reviewer\n\nReview code for correctness and security.\n",
+        )
+        .unwrap();
+
+        let listed = skill_files(&root);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].0, "reviewer");
+
+        let matched = matching_skills(&root, "review this code for security");
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].0, "reviewer");
+        assert!(matched[0].1.contains("Review code"));
+
+        let suffix = skill_suffix(&root, "review this code");
+        assert!(suffix.contains("Imported skills"));
+        assert!(suffix.contains("reviewer"));
+
+        let _ = fs::remove_dir_all(root);
     }
 }

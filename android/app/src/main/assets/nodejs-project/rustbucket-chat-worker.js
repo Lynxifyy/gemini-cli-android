@@ -1,14 +1,12 @@
 'use strict';
 
 /*
- * Rustbucket chat mode. This worker talks to the model API directly and runs
- * Rustbucket's own tool loop; it never imports or starts the Gemini CLI.
+ * Rustbucket chat mode. This worker is local-first: it runs the reasoning core
+ * and Rustbucket's own tool loop, and never imports or starts the Gemini CLI.
  */
 
 const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
-const http = require('node:http');
-const https = require('node:https');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createToolkit } = require('./rustbucket-tools.js');

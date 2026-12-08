@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.*
 import dev.geminicli.android.BuildConfig
+import dev.geminicli.android.ChatClient
 import dev.geminicli.android.ChatStore
 import dev.geminicli.android.ChatWorkspace
 import dev.geminicli.android.GithubStore
@@ -32,6 +34,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun Page(title: String, back: (() -> Unit)? = null, c: @Composable ColumnScope.() -> Unit) {
@@ -42,7 +45,7 @@ fun Page(title: String, back: (() -> Unit)? = null, c: @Composable ColumnScope.(
                 .padding(20.dp, 16.dp),
         ) {
             Row(verticalAlignment = CenterVertically) {
-                back?.let { IconButton(it) { Icon(Icons.Outlined.ArrowBack, null, tint = p.text) } }
+                back?.let { IconButton(it) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = p.text) } }
                 Text(title, fontSize = 30.sp, color = p.text)
             }
             Spacer(Modifier.height(16.dp))
@@ -974,6 +977,10 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
     val context = LocalContext.current
     var subagents by remember { mutableStateOf(SettingsStore.rustbucketSubagents(context)) }
     var localModelUrl by remember { mutableStateOf(SettingsStore.rustbucketLocalModelUrl(context)) }
+    var skillUrl by remember { mutableStateOf("") }
+    var skillStatus by remember { mutableStateOf("") }
+    var importingSkill by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Page("Rustbucket", back) {
         val p = LocalPal.current
         Text(
@@ -1007,6 +1014,52 @@ fun RustbucketSettingsScreen(back: () -> Unit, go: (String) -> Unit) {
             placeholder = { Text("http://127.0.0.1:8080") },
             singleLine = true,
         )
+        Head("Skills")
+        Text(
+            "Import an Agent Skill from a raw GitHub URL. Rustbucket stores it in .agents/skills and uses it as local instructions.",
+            color = p.sub,
+            fontSize = 13.sp,
+        )
+        OutlinedTextField(
+            value = skillUrl,
+            onValueChange = { skillUrl = it },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            label = { Text("Skill URL") },
+            placeholder = { Text("https://raw.githubusercontent.com/.../SKILL.md") },
+            singleLine = true,
+        )
+        Row(verticalAlignment = CenterVertically) {
+            Button(
+                onClick = {
+                    if (skillUrl.isBlank()) {
+                        skillStatus = "Paste a raw GitHub SKILL.md URL first."
+                    } else {
+                        importingSkill = true
+                        skillStatus = "Importing..."
+                        scope.launch {
+                            skillStatus = runCatching {
+                                val result = ChatClient(context).importSkill(skillUrl)
+                                "Imported ${result.optString("name")} to ${result.optString("path")}"
+                            }.getOrElse { error ->
+                                error.message ?: "Import failed."
+                            }
+                            importingSkill = false
+                        }
+                    }
+                },
+                enabled = !importingSkill,
+            ) {
+                if (importingSkill) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (importingSkill) "Importing" else "Import skill")
+            }
+            if (skillStatus.isNotBlank()) {
+                Spacer(Modifier.width(12.dp))
+                Text(skillStatus, color = p.sub, fontSize = 12.sp)
+            }
+        }
         Head("Tools")
         Nav(Icons.Outlined.Terminal, "Terminal", "Run commands in the workspace") { go("terminal") }
         Nav(Icons.Outlined.Storage, "Backend", "Loopback runtime status") { go("backend") }

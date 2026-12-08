@@ -45,12 +45,29 @@ function lower(value) {
   return String(value || '').toLowerCase();
 }
 
+const SYNONYMS = {
+  auth: ['login', 'token', 'session', 'signin'],
+  crash: ['exception', 'error', 'stacktrace', 'fatal'],
+  bug: ['error', 'exception', 'regression', 'broken'],
+  ui: ['screen', 'compose', 'view', 'layout'],
+  api: ['endpoint', 'request', 'response', 'route'],
+  db: ['database', 'query', 'sql', 'storage'],
+  test: ['spec', 'assert', 'unittest', 'coverage'],
+  build: ['gradle', 'compile', 'assemble', 'cargo'],
+  perf: ['performance', 'latency', 'memory', 'profile'],
+  security: ['secret', 'permission', 'injection', 'auth'],
+};
+
 function keywords(value) {
   const unique = [];
-  for (const word of lower(value).match(/[a-z0-9_$]{3,}/g) || []) {
-    if (STOP.has(word) || unique.includes(word)) continue;
+  const add = (word) => {
+    if (!word || STOP.has(word) || unique.includes(word) || unique.length >= 10)
+      return;
     unique.push(word);
-    if (unique.length >= 8) break;
+  };
+  for (const word of lower(value).match(/[a-z0-9_$]{3,}/g) || []) {
+    add(word);
+    for (const synonym of SYNONYMS[word] || []) add(synonym);
   }
   return unique.join(' ');
 }
@@ -89,14 +106,42 @@ function readIfFile(file) {
   }
 }
 
-function classify(task) {
-  const text = lower(task);
-  if (
-    /^(?:hi|hello|hey|yo|thanks|thank you|who are you|what are you|what can you do|help)\b/.test(
-      text,
+function normalizeTask(value) {
+  return lower(value)
+    .trim()
+    .replace(
+      /^(?:hi|hello|hey|yo|good (?:morning|afternoon|evening))(?:\s+there)?(?:[\s,!.]+|$)/,
+      '',
     )
-  )
-    return { kind: 'identity' };
+    .trim();
+}
+
+function isIdentity(text) {
+  const bare = text.replace(/[!.?]+$/g, '').trim();
+  if (
+    /^(?:hi|hello|hey|yo|thanks|thank you|who are you|what are you|what can you do|help)$/.test(
+      bare,
+    )
+  ) {
+    return true;
+  }
+  return (
+    (bare.length < 90 &&
+      /^(?:who|what) (?:are|is) (?:you|rustbucket)(?:\s+rustbucket)?[?.!]*$/.test(
+        bare,
+      )) ||
+    (bare.length < 90 &&
+      /^(?:what can|what do) (?:you|rustbucket) do\b/.test(bare)) ||
+    (bare.length < 90 &&
+      /^(?:how are you|how'?s it going|what'?s up|you good|how do you feel|what are you doing|status)$/.test(
+        bare,
+      ))
+  );
+}
+
+function classify(task) {
+  const text = normalizeTask(task);
+  if (!text || isIdentity(text)) return { kind: 'identity' };
   if (
     /\b(?:fix|bug|error|crash|broken|fails?|failing|exception|doesn'?t work|does not work|regression)\b/.test(
       text,
@@ -111,7 +156,11 @@ function classify(task) {
     )
   )
     return { kind: 'plan' };
-  if (/\b(?:test|tests|build|compile|verify|check|lint)\b/.test(text))
+  if (
+    /\b(?:run\s+(?:the\s+)?(?:tests?|build|checks?)|(?:tests?|build|compile|lint)\s+(?:the\s+)?(?:project|app|repo|workspace|code)|(?:does|did)\s+(?:it|this)\s+(?:build|compile)|verify|check\s+(?:the\s+)?(?:build|tests?|code)|lint)\b/.test(
+      text,
+    )
+  )
     return { kind: 'verify' };
   if (/\b(?:search|find|locate|where is|where are|grep)\b/.test(text))
     return { kind: 'search' };
@@ -717,6 +766,38 @@ function htmlTemplate(artifact, name) {
 `;
 }
 
+function loadSkills(workspace, task, limit = 3) {
+  const root = path.join(workspace, '.agents', 'skills');
+  const terms = keywords(task).split(/\s+/).filter(Boolean);
+  let entries = [];
+  try {
+    entries = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory());
+  } catch {
+    return [];
+  }
+  const scored = [];
+  for (const entry of entries) {
+    const file = path.join(root, entry.name, 'SKILL.md');
+    const body = readIfFile(file);
+    if (!body) continue;
+    const haystack = `${entry.name}\n${body}`.toLowerCase();
+    let score = 0;
+    for (const term of terms) if (haystack.includes(term)) score += 1;
+    scored.push({
+      name: entry.name,
+      path: path.relative(workspace, file),
+      body,
+      score,
+    });
+  }
+  return scored
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
+    .slice(0, limit);
+}
+
 function createReasoningCore(options) {
   const workspace = options.workspace;
   const executeTool = options.executeTool;
@@ -827,16 +908,35 @@ function createReasoningCore(options) {
     });
   }
 
+  function contextualTask(task) {
+    const text = String(task || '').trim();
+    if (!history.length) return text;
+    if (
+      !/^(?:and|also|what about|how about|why|where|when|who|it|that|this|those|these)\b/i.test(
+        text,
+      )
+    ) {
+      return text;
+    }
+    const previous = history
+      .slice(-2)
+      .map((item) => item.prompt || '')
+      .filter(Boolean)
+      .join(' ');
+    return `${previous} ${text}`.slice(-400);
+  }
+
   async function contextFor(task) {
+    const query = contextualTask(task);
     const [project, hits, symbolHits] = await Promise.all([
       profile(),
-      search(task, 12),
-      symbols(task, 20),
+      search(query, 16),
+      symbols(query, 28),
     ]);
     const files = [];
     const seen = new Set();
     const addFile = async (file, line) => {
-      if (!file || seen.has(file) || files.length >= 4) return;
+      if (!file || seen.has(file) || files.length >= 6) return;
       seen.add(file);
       const context = safeJson(
         await tool('file_context', { path: file, line: line || 1, radius: 25 }),
@@ -864,6 +964,7 @@ function createReasoningCore(options) {
       hits: Array.isArray(hits) ? hits : [],
       symbols: (Array.isArray(symbolHits) ? symbolHits : []).concat(ast),
       files,
+      skills: loadSkills(workspace, query),
     };
   }
 
@@ -901,13 +1002,38 @@ function createReasoningCore(options) {
       .join('\n');
   }
 
-  function identity() {
-    return `I am Rustbucket. I run two local brains on this device and make no Gemini request in Rustbucket mode.
+  function skillBlock(skills) {
+    if (!skills || !skills.length) return '';
+    return `\n\n### Imported skills\n${skills
+      .map(
+        (skill) =>
+          `- \`${skill.name}\` (${skill.path})\n${skill.body
+            .split('\n')
+            .slice(0, 18)
+            .join('\n')}`,
+      )
+      .join('\n\n')}`;
+  }
 
-1. **Reasoning Core** (this layer): intent classification, workspace retrieval, AST inspection, planning, complete code synthesis, conversation memory, and the verification gate.
-2. **Native Rust/C++ brain**: scans, reviews, symbol search, deep static analysis, safe fixes, and Tree-sitter AST queries.
-
-I can explain this repository, locate real symbols, plan changes, generate complete code, fix safe issues, and run the build or tests. I do not need a hosted API key.`;
+  function identity(task = '') {
+    const text = lower(task);
+    if (/\b(?:thanks|thank you|cheers)\b/.test(text)) {
+      return 'You are welcome. I can keep going from the same workspace.';
+    }
+    if (/\b(?:what can you do|capabilit|help me get started)\b/.test(text)) {
+      return 'I can explain the workspace, find real symbols, read a file with line numbers, plan a change, generate complete code, apply safe fixes, run the build and tests, review changes, import Agent Skills, and keep the conversation local. Tell me the file, symbol, bug, or feature.';
+    }
+    if (
+      /\b(?:how are you|how'?s it going|what'?s up|you good|how do you feel)\b/.test(
+        text,
+      )
+    ) {
+      return 'Running locally and ready. I have the workspace index, the Tree-sitter AST, and the native Rust/C++ brain available. What should I inspect or change?';
+    }
+    if (/\b(?:what are you doing|status)\b/.test(text)) {
+      return 'I am idle and local. I can scan the workspace, find a symbol, explain a file, plan a change, generate code, or run the tests.';
+    }
+    return 'I am Rustbucket, a local coding agent. I use a reasoning core plus a native Rust/C++ brain, with no Gemini request and no API key. Ask me to explain a file, find a symbol, plan a change, fix a bug, build a feature, import a skill, or run the tests.';
   }
 
   async function explain(task, existingContext = null) {
@@ -977,7 +1103,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     ];
     return `## Plan\n\n${steps.join('\n')}\n\n### Ground truth\n${profileSummary(
       context.project,
-    )}\n\n### Likely touch points\n${matchList(context.hits)}`;
+    )}\n\n### Likely touch points\n${matchList(context.hits)}${skillBlock(context.skills)}`;
   }
 
   async function review(task) {
@@ -1018,7 +1144,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
       contextFor(task),
     ]);
     let applied = '';
-    if (/\bwhitespace|trailing|format|style\b/i.test(task)) {
+    if (/\bwhitespace|trailing|format|style|fix|clean\b/i.test(task)) {
       applied = await tool('rustbucket_fix', {});
     }
     const gate = applied ? await tool('verify_patch', { build: true }) : '';
@@ -1042,7 +1168,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     return `## Search\n\n${matchList(context.hits)}\n\n### Files\n${
       context.files.map((file) => `- \`${file.path}\``).join('\n') ||
       'No files.'
-    }\n\n### Symbols\n${symbolList(context.symbols)}`;
+    }\n\n### Symbols\n${symbolList(context.symbols)}${skillBlock(context.skills)}`;
   }
 
   function chooseStack(project) {
@@ -1057,7 +1183,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     return 'html';
   }
 
-  async function composePackage() {
+  async function composePackage(project = {}) {
     const result = safeJson(
       await tool('search_regex', {
         pattern: '^package\\s+([A-Za-z0-9_.]+)',
@@ -1068,13 +1194,13 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     const text =
       Array.isArray(result) && result[0] ? String(result[0].text || '') : '';
     const match = text.match(/^package\s+([A-Za-z0-9_.]+)/);
-    return match ? match[1] : 'com.rustbucket.generated';
+    return match ? match[1] : project.packageName || 'com.rustbucket.generated';
   }
 
-  async function targetFor(stack, name, artifact) {
+  async function targetFor(stack, name, artifact, project = {}) {
     const fileBase = artifact === 'feature' ? name : `${name}Screen`;
     if (stack === 'kotlin') {
-      const pkg = await composePackage();
+      const pkg = await composePackage(project);
       const root = fs.existsSync(path.join(workspace, 'app/src/main/java'))
         ? 'app/src/main/java'
         : fs.existsSync(path.join(workspace, 'android/app/src/main/java'))
@@ -1106,7 +1232,8 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     const name = requestedName(task, artifact);
     const stack = chooseStack(project);
     const requestedTarget = existingTarget(task, workspace);
-    const target = requestedTarget || (await targetFor(stack, name, artifact));
+    const target =
+      requestedTarget || (await targetFor(stack, name, artifact, project));
     let content;
     if (stack === 'kotlin') content = kotlinTemplate(artifact, name);
     else if (stack === 'javascript')
@@ -1118,7 +1245,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     if (stack === 'kotlin') {
       content = content.replace(
         /^package .*$/m,
-        `package ${await composePackage()}`,
+        `package ${await composePackage(project)}`,
       );
     }
     const exists = fs.existsSync(path.join(workspace, target));
@@ -1195,6 +1322,31 @@ I can explain this repository, locate real symbols, plan changes, generate compl
     }\n\`\`\`json\n${String(gate).slice(0, 12000)}\n\`\`\``;
   }
 
+  function smallTalk(task) {
+    const text = lower(task);
+    if (
+      /\b(?:how are you|how'?s it going|what'?s up|you good|how do you feel)\b/.test(
+        text,
+      )
+    ) {
+      return 'Running locally and ready. I have the workspace index, the Tree-sitter AST, and the native Rust/C++ brain available. What should I inspect or change?';
+    }
+    if (
+      /\b(?:who made|who built|what model|which model|are you (?:gemini|chatgpt|claude)|do you use gemini)\b/.test(
+        text,
+      )
+    ) {
+      return 'I am Rustbucket, a local coding agent. This mode uses a deterministic reasoning core plus a native Rust/C++ brain. It does not call Gemini or any hosted model.';
+    }
+    if (/\b(?:thank|thanks|cheers)\b/.test(text)) {
+      return 'You are welcome. I can keep going from the same workspace.';
+    }
+    if (/\b(?:what are you doing|what happened|status)\b/.test(text)) {
+      return 'I am idle and local. I can scan the workspace, find a symbol, explain a file, plan a change, generate code, or run the tests.';
+    }
+    return 'I am here and running locally. Give me a file, symbol, bug, or feature, and I will work from the real workspace instead of guessing.';
+  }
+
   async function answer(task, existingContext = null) {
     const context = existingContext || (await contextFor(task));
     if (
@@ -1202,7 +1354,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
       !context.symbols.length &&
       !context.files.length
     ) {
-      return `${identity()}\n\nI could not find a matching file or symbol for that request. Tell me a file name, symbol, or feature, or ask me to scan the workspace.`;
+      return smallTalk(task);
     }
     return `## Answer\n\n${profileSummary(
       context.project,
@@ -1210,7 +1362,9 @@ I can explain this repository, locate real symbols, plan changes, generate compl
       context.hits,
     )}\n\n### Symbols\n${symbolList(
       context.symbols,
-    )}\n\nI answered from the local index and AST. No Gemini request was made.`;
+    )}\n\nI answered from the local index and AST. No Gemini request was made.${skillBlock(
+      context.skills,
+    )}`;
   }
 
   async function respond(task) {
@@ -1232,7 +1386,7 @@ I can explain this repository, locate real symbols, plan changes, generate compl
       );
       if (neural) return neural;
     }
-    if (intent.kind === 'identity') return identity();
+    if (intent.kind === 'identity') return identity(task);
     if (intent.kind === 'explain') return explain(task, context);
     if (intent.kind === 'plan') return plan(task);
     if (intent.kind === 'review') return review(task);

@@ -1,5 +1,42 @@
 # Changelog
 
+## 1.13.0 (2026-12-03)
+
+### Added
+
+- Rustbucket now classifies greetings, thanks, capability questions, and small
+  talk locally, so "hello" and "hi there" get a real answer instead of a
+  workspace dump.
+- Agent Skills can be imported from a raw GitHub `SKILL.md` in Settings →
+  Rustbucket. The backend stores them in `.agents/skills`, the reasoning core
+  matches them to the task, and the native brain includes them in review and
+  plan answers.
+- `rustbucket skills` and `rustbucket skill --name NAME` list and print imported
+  skills. The new `rust/rustbucket-py` companion CLI adds `skill-import`,
+  `skills`, `skill`, and `ask`, with the Rust binary doing the analysis and
+  Python handling HTTPS imports.
+
+### Changed
+
+- Rustbucket's identity and capability answers now describe what the local
+  reasoning core and native Rust/C++ brain actually do, without the old static
+  marketing paragraph.
+- Workspace retrieval expands common synonyms (auth, crash, bug, UI, API, DB,
+  test, build, perf, security) and reads up to six grounded files.
+- The Rust brain appends matching imported skills to review, plan, search, and
+  fallback answers.
+- The generated Kotlin package falls back to the project package name instead of
+  `com.rustbucket.generated`.
+- `fix` now always runs the safe native whitespace fix before verification.
+
+### Fixed
+
+- Skill imports reject non-HTTPS URLs, local hosts, non-GitHub hosts, and
+  redirects to unapproved hosts.
+- The Android skill-import client reports HTTP errors and always disconnects.
+- The stale Rustbucket worker comment that claimed it called a hosted model API
+  is gone; the worker is local-first.
+
 ## 1.12.1 (2026-12-03)
 
 ### Fixed

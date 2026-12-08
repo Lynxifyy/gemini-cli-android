@@ -114,4 +114,37 @@ class ChatClient(private val context: Context) {
             connection?.disconnect()
         }
     }
+
+    /** Imports a GitHub-hosted Agent Skill into the active workspace. */
+    suspend fun importSkill(url: String): JSONObject {
+        val port = RuntimeState.port
+        val token = RuntimeState.token
+        if (port <= 0) throw IllegalStateException("The CLI runtime is not ready.")
+        val connection = (URL("http://127.0.0.1:$port/skills/import?token=$token")
+            .openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 10_000
+            readTimeout = 30_000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        }
+        val payload = JSONObject().put("url", url.trim())
+        OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use {
+            it.write(payload.toString())
+        }
+        val code = connection.responseCode
+        val body = try {
+            (if (code in 200..299) connection.inputStream else connection.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+        if (code !in 200..299) {
+            val message = runCatching { JSONObject(body).optString("error") }.getOrNull().orEmpty()
+            throw IllegalStateException(if (message.isBlank()) "HTTP $code: $body" else message)
+        }
+        return runCatching { JSONObject(body) }.getOrElse {
+            throw IllegalStateException("HTTP $code: $body")
+        }
+    }
 }

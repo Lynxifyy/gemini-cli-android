@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
+const https = require('node:https');
 const os = require('node:os');
 const vm = require('node:vm');
 const { spawn } = require('node:child_process');
@@ -566,6 +567,141 @@ function handleChat(req, res) {
     });
 }
 
+function skillUrl(value) {
+  let parsed;
+  try {
+    parsed = new URL(String(value || '').trim());
+  } catch {
+    throw new Error('Enter a valid https skill URL.');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Skill imports require an https URL.');
+  }
+  if (
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === '0.0.0.0' ||
+    parsed.hostname.endsWith('.local')
+  ) {
+    throw new Error('Skill imports cannot target a local address.');
+  }
+  if (parsed.hostname === 'github.com' && parsed.pathname.includes('/blob/')) {
+    parsed.hostname = 'raw.githubusercontent.com';
+    parsed.pathname = parsed.pathname.replace('/blob/', '/');
+  }
+  if (
+    !['raw.githubusercontent.com', 'gist.githubusercontent.com'].includes(
+      parsed.hostname,
+    )
+  ) {
+    throw new Error('Use a raw GitHub skill URL (raw.githubusercontent.com).');
+  }
+  return parsed;
+}
+
+function fetchSkillText(target, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) {
+      reject(new Error('Too many redirects.'));
+      return;
+    }
+    const request = https.get(
+      target,
+      {
+        headers: { 'user-agent': 'Rustbucket-Android skill importer' },
+        timeout: 20000,
+      },
+      (response) => {
+        if (
+          [301, 302, 303, 307, 308].includes(response.statusCode) &&
+          response.headers.location
+        ) {
+          response.resume();
+          let next;
+          try {
+            next = skillUrl(
+              new URL(response.headers.location, target).toString(),
+            );
+          } catch (error) {
+            reject(error);
+            return;
+          }
+          fetchSkillText(next, redirects + 1).then(resolve, reject);
+          return;
+        }
+        if (response.statusCode !== 200) {
+          response.resume();
+          reject(
+            new Error(
+              `Skill download failed with HTTP ${response.statusCode}.`,
+            ),
+          );
+          return;
+        }
+        let body = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => {
+          body += chunk;
+          if (body.length > 1024 * 1024) {
+            request.destroy();
+            reject(new Error('Skill file is larger than 1 MB.'));
+          }
+        });
+        response.on('end', () => resolve(body));
+      },
+    );
+    request.on('timeout', () =>
+      request.destroy(new Error('Skill download timed out.')),
+    );
+    request.on('error', reject);
+  });
+}
+
+function skillName(body, target) {
+  const frontmatter = String(body).match(
+    /^---\s*\n[\s\S]*?\bname:\s*["']?([A-Za-z0-9._-]+)["']?/i,
+  );
+  const heading = String(body).match(/^#\s+([A-Za-z0-9._ -]{2,80})$/m);
+  const raw =
+    (frontmatter && frontmatter[1]) ||
+    (heading && heading[1]) ||
+    decodeURIComponent(
+      target.pathname.split('/').filter(Boolean).pop() || 'skill',
+    );
+  return (
+    raw
+      .toLowerCase()
+      .replace(/\.md$/, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || 'skill'
+  );
+}
+
+async function importSkill(value) {
+  const target = skillUrl(value);
+  const body = await fetchSkillText(target);
+  if (!body.trim()) throw new Error('The skill file is empty.');
+  const name = skillName(body, target);
+  const dir = path.join(CONFIG.workspace, '.agents', 'skills', name);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'SKILL.md');
+  fs.writeFileSync(file, body);
+  fs.writeFileSync(
+    path.join(dir, 'source.json'),
+    JSON.stringify(
+      { url: target.toString(), importedAt: new Date().toISOString() },
+      null,
+      2,
+    ),
+  );
+  return {
+    name,
+    path: path.relative(CONFIG.workspace, file),
+    bytes: Buffer.byteLength(body),
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   let url;
   try {
@@ -594,6 +730,8 @@ const server = http.createServer(async (req, res) => {
     url.pathname === '/chat' ||
     url.pathname === '/restart' ||
     url.pathname === '/tool/node' ||
+    url.pathname === '/skills/import' ||
+    url.pathname === '/skills' ||
     url.pathname === '/tool/shell' ||
     url.pathname === '/exit';
 
@@ -664,6 +802,42 @@ const server = http.createServer(async (req, res) => {
       node: process.version,
       platform: process.platform,
     });
+    return;
+  }
+
+  if (url.pathname === '/skills' && req.method === 'GET') {
+    const root = path.join(CONFIG.workspace, '.agents', 'skills');
+    let skills = [];
+    try {
+      skills = fs
+        .readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => {
+          const file = path.join(root, entry.name, 'SKILL.md');
+          return {
+            name: entry.name,
+            path: path.relative(CONFIG.workspace, file),
+            bytes: fs.existsSync(file) ? fs.statSync(file).size : 0,
+          };
+        });
+    } catch {
+      /* no skills yet */
+    }
+    sendJson(res, 200, { ok: true, skills });
+    return;
+  }
+
+  if (url.pathname === '/skills/import' && req.method === 'POST') {
+    try {
+      const body = JSON.parse(await readBody(req, 64 * 1024));
+      const result = await importSkill(body.url);
+      sendJson(res, 200, { ok: true, ...result });
+    } catch (error) {
+      sendJson(res, 400, {
+        ok: false,
+        error: String(error && error.message ? error.message : error),
+      });
+    }
     return;
   }
 
